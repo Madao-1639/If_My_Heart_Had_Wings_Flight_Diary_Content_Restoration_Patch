@@ -10,7 +10,7 @@
 Lua 字节码读写出 `tool/lua53.py`（本作定制 5.3，字符串长度 1 字节）。
 
 `mainmenu.ws2` 的分派表**不改**：Steam 侧 `var[98]==102 -> AGS_001` 分支本就保留
-（[doc/route-mechanics.md](../../doc/route-mechanics.md) §3）。
+（[doc/restoration-route.md](../../doc/restoration-route.md) §8）。
 
 幂等：总是从 `backup/` 重新生成；`write_arc` 对逐字节相同的产物不重写。
 自检（任一失败即中止）：Lua/PNA 未改动前的逐字节往返闸、按钮回读校验、

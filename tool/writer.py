@@ -699,7 +699,7 @@ def rebuild_host(steam_dec, orig_dec, plan, orig_fmts):
     for s in sorted(_drop_slots):
         if s in _no_ach:
             # 变体脚本的原版分支：成就/鉴赏由 Steam 分支原生提供 ⇒ 整组丢弃、不抢位
-            # （见 doc/restoration-scope.md §8）。
+            # （见 doc/restoration-targets.md「变体共存」）。
             continue
         _lo, _hi = _zone_of_slot(s)
         grp = [p for p in pair_at.values() if _lo <= p[0] < _hi]

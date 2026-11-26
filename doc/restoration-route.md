@@ -1,6 +1,6 @@
 # 还原路线（技术方案）
 
-> 差分判定标准见 [restoration-targets.md](restoration-targets.md)「判定标准」；机制依据见 [route-mechanics.md](route-mechanics.md)。
+> 还原目标、范围分层与逐剧本定案见 [restoration-targets.md](restoration-targets.md)；机制通识见 [engine-mechanics.md](engine-mechanics.md)／[file-formats.md](file-formats.md)。
 > 状态图例：✅ 已确认 ／ ⚠️ 部分确认 ／ ❓ 未知
 
 ---
@@ -10,7 +10,7 @@
 **Steam 素材保留 + 就地还原 + 增量补充**：
 
 1. **以 Steam 的 `*_E.ws2` 为脚本基线**（保留其成就调用与英文正文），只在还原范围内改写/插入。
-2. **补回被删的整脚本**（`AGS_001.ws2`），并注入成就调用、接入 Steam 调用链。
+2. **补回被删的整脚本**（`AGS_001.ws2`），接入 Steam 调用链。
 3. **被新增脚本顶替的场景**：把 Steam 脚本里的跳转**改指**回原版场景，或就地缝合原版段落。
 4. **同名素材**一律**整名覆盖**回原版（画面和谐还原）；**被删成员**按并集补入。
 5. **中文**走原生 `zh-CN/Rio.arc`（`.lng` + `NameTable.txt`），**每次增删正文后整体重建 lng**。
@@ -22,10 +22,10 @@
 
 ## 2. 硬纪律
 
-1. **成就触发点一个不丢**：`CG_ACHIEVEMENT` 调用原样保留；新插入的段落不得改变其位置语义（见 [achievement-mechanics.md](achievement-mechanics.md)）。
-2. **偏移重定位不可省**：凡字节增删，`0x01`/`0x02`/`0x06` 的文件内绝对偏移必须重定位，并做四条强不变式自检。
+1. **成就触发点一个不丢**：`CG_ACHIEVEMENT` 调用原样保留；新插入的段落不得改变其位置语义（见 [engine-mechanics.md](engine-mechanics.md)「成就触发点契约」）。
+2. **偏移重定位不可省**：凡字节增删，`0x01`（`a`/`b` 两个字段）/`0x02`/`0x06` 的文件内绝对偏移必须重定位，并做四条强不变式自检。⚠️ **`0x0f` 条目内联的 `06 <u32>` 也是绝对偏移**，不在 `REBASE_FIELDS` 表里，必须显式枚举（见 §5.1 末）。
 3. **lng 位置对应**：`lng 条数 == 0x14 指令条数 + Σ(0x0f 的 count)`；正文一增删就**整体重建**宿主 lng。
-4. **同名素材整名覆盖**，不设隔离改名路线；判定走图像比对，**尺寸/体积差不作判据**。
+4. **同名素材整名覆盖**，不设隔离改名路线（9XX 是"一稿两用"的例外，见 [resource-naming.md](resource-naming.md) §1）；判定走图像比对，**尺寸/体积差不作判据**。
 5. **只从 Steam 基线与原版发行版取素材**（脚本、文本、字体、DLL）。
 6. **幂等 + 回读**：改写脚本可重复运行，改后回读校验。
 
@@ -34,12 +34,15 @@
 - 还原段落以**段级**插入宿主脚本，保持宿主首尾跳转结构不变（降低回归面）。
 - 插入段落的**语音指令必须随格迁移**（语音与台词严格绑定），否则语音漂移。
 - 插入后：重定位绝对偏移 → 回读反汇编核对 → 重建 lng → 端到端断言（槽位数 ↔ lng 条数）。
+- **一切还原改动必须进入库表**（`resource/restore_plan.json` 的 `inserts`/`drops`、`resource/corpus/cn/<script>.jsonl` 的中文），改完**立刻回跑 build 验证改动仍在**——`asset/` 是从 `backup/` + `resource/` 全量重建的生成物，不是可反写的真源（手工改产物 + 手工补入库表 = 下次 build 全丢）。
+- **`inserts` 三元组的锚是产物 0-based 槽号，指向「该槽 `0x14` 之后」**；而行号是**原版 0-based 行**。两者混用是连续插错的直接原因。
+- **判定逻辑只留一处**：同一套判定被多份副本导入必然分叉（改一处、重跑时修正被冲掉）。
 
 ---
 
 ## 3. 本项目的结构性优势
 
-1. **路线入口尚在**：`mainmenu.ws2` 仍跳 `AGS_001`，`AKA_010_E`（朱莉）也在同一张表 ⇒ 线路完备**不需要改造菜单**（[route-mechanics.md](route-mechanics.md) §0）。
+1. **路线入口尚在**：`mainmenu.ws2` 仍跳 `AGS_001`，`AKA_010_E`（朱莉）也在同一张表 ⇒ 线路完备**不需要改造菜单分派表**（见 [restoration-targets.md](restoration-targets.md) §L6）。
 2. **引擎知识可复用**：AdvHD 的 Arc/WS2/LNG/PNA/Lua/存档机制与成就注入工程要求已在 GalRev 沉淀。
 3. **官方简中语言包已就位**：中文通路无需自造字体或 DLL 注入。
 4. **改动面一律由本项目自己的三方差分扫描得出**，不以任何外部产物为反推依据。
@@ -54,9 +57,10 @@
 | **S1 差分扫描** | `backup/`（Steam）+ 原版目录 | 脚本级/成员级/像素级差分报告（脚本级已可用 `tool/ws2fmt.py` 做**指令级**比对） |
 | **S2 计划生成** ✅ | `resource/restore_scope.json` + `backup/` + 原版目录 | `resource/restore_plan.json`（逐脚本 `drops`/`inserts`/成就数）+ `tmp/restore_plan.md`；工具 `script/build/build_restore_plan.py` |
 | **S2b 立绘记录映射** ✅ | 计划 + `censor_map keep` 的 21 个同名 PNA + 两侧 `Graphic.arc` | `resource/pna_id_map.json`（原版记录号 → Steam 记录号、改画清单、层内修复/豁免清单）；工具 `script/build/build_pna_id_map.py`。**必须在 S3 之前**（写盘器要按表换算 `0x39`） |
-| **S3 写盘** ✅ | 计划 + `pna_id_map.json` + 原版脚本 | `asset/Rio.arc`（14 个 `*_E.ws2` 就地重建 + 新增 `AGS_001.ws2`；原版来源块的 `0x39` 记录号已按表换算、`0x46` 子层槽绑定标志与 `0x47` 参数来源标志均已跨引擎归一（`0x80→0xf0` / `0x80→0x10|0xc0`，`tool/ws2conv.norm_flags`，见 [engine-mechanics.md](engine-mechanics.md) 「`0x47 Effect1` 语义与跨引擎标志换算」）；**回想出口三连按 `resource/replay_guards.json` 剥离**；**选项帧内的 `0x16` 按 `tool/ws2.drop_choice_frame_op16()` 剔除**（Steam 侧它会永久关闭输入门，删后提示句与选项同屏）、**末尾 8 字节明文尾表按新条数重写**）；**变体共存**：`resource/variant_routes.json` 声明的脚本在宿主重建后做「新增选项 / 变量路由」拼接（`tool/variants.py`，Steam 差分情节原字节接回，见 [restoration-scope.md](restoration-scope.md) §8）；工具 `script/build/build_patch.py` + `tool/writer.py` + `tool/pnaids.py` + `tool/variants.py`；槽位表 `resource/slot_sources.json` |
-| **S3b 归档素材写盘** ✅ | `censor_map.json` + 两侧图像归档 + 原版目录 | 一步完成四件事：①**画面处置**（`overwrite` 整名覆盖 / `isolate` 写 9XX + 原名回 Steam / `insert_orig` 按原编号补入）；②**并集补入**（原版有、底里没有、非 `.MOS`）；③**名字规范化**（同名多拼写只留与 `backup/` 一致的一份）；④**回读校验**（逐名断言 + 「名单数＝替换数」）。覆盖 `Chip1/2/7/8/9`、`Graphic`、`Se`、`Voice` 共 8 档；工具 `script/build/build_assets.py --write` |
-| **S3d 层内修复** ✅ | `pna_id_map.json` 的 `repair` + `asset/Graphic.arc` + 原版 | 把被 Steam 改画的子图/box 换回原版（不改记录数/顺序/画布）；工具 `script/build/build_pna_repair.py`。**必须在 S3b/S3c 之后**（以它们的产物为底），并把 `GRAPHIC.arc` 的文件名规范回 backup 的 `Graphic.arc` |
+| **S3 写盘** ✅ | 计划 + `pna_id_map.json` + 原版脚本 | `asset/Rio.arc`（14 个 `*_E.ws2` 就地重建 + 新增 `AGS_001.ws2`；原版来源块的 `0x39` 记录号已按表换算、`0x46` 子层槽绑定标志与 `0x47` 参数来源标志均已跨引擎归一（`tool/ws2conv.norm_flags`）；**回想出口三连按 `resource/replay_guards.json` 剥离**；**选项帧内的 `0x16` 按 `tool/ws2.drop_choice_frame_op16()` 剔除**；**末尾 8 字节明文尾表按新条数重写**）；**变体共存**：`resource/variant_routes.json` 声明的脚本在宿主重建后做「新增选项 / 变量路由」拼接（`tool/variants.py`）；工具 `script/build/build_patch.py` + `tool/writer.py` + `tool/pnaids.py`；槽位表 `resource/slot_sources.json` |
+| **S3b 归档素材写盘** ✅ | `censor_map.json` + 两侧图像归档 + 原版目录 | 一步完成四件事：①**画面处置**（`overwrite` 整名覆盖 / `isolate` 写 9XX + 原名回 Steam / `insert_orig` 按原编号补入）；②**并集补入**（原版有、底里没有、非 `.MOS`）；③**名字规范化**（同名多拼写只留与 `backup/` 一致的一份，**产物文件名的大小写也按 `backup/` 拼写**——Windows 不区分大小写、测试不受影响，但发布链按名匹配）；④**回读校验**（逐名断言 + 「名单数＝替换数」）。覆盖 `Chip1/2/7/8/9`、`Graphic`、`Se`、`Voice` 共 8 档；工具 `script/build/build_assets.py --write` |
+| **S3c 入口 UI** ✅ | `resource/route_entry.json` + `resource/route_entry/` | `asset/Script.arc`、`asset/SysGraphic.arc`、`asset/zh-CN/SysGraphic.arc`（见 §9） |
+| **S3d 层内修复** ✅ | `pna_id_map.json` 的 `repair` + `asset/Graphic.arc` + 原版 | 把被 Steam 改画的子图/box 换回原版（不改记录数/顺序/画布）；工具 `script/build/build_pna_repair.py`。**必须在 S3b 之后**（以 S3b 产物为底），并把 `GRAPHIC.arc` 的文件名规范回 backup 的 `Graphic.arc` |
 | **S4 文本** ✅ | 槽位表 + 官方 lng + 本项目语料 | `asset/zh-CN/Rio.arc`（15 个 `.lng` **整体重建** + 新增 `AGS_001.lng`）；工具 `script/build/build_lng.py` |
 | **S5 校验** | `asset/` | 验收闸（见 §5） |
 | **S6 发布** | `asset/` | `payload/` 增量包 + 安装器 |
@@ -71,12 +75,12 @@
 1. **第一步选安装器界面语言**（中文 / English，**回车默认中文**；`--ui-lang=zh|en` 可跳过询问）。这是全流程**唯一双语并排**的一屏，选定后**只输出这一种语言**（`tr(zh, en)` / `say(zh, en)` / `ask(zh, en)`）。
 2. **阶段之间换页**：`stage(zh, en)` 清屏 → `=`×60 → 标题 → `=`×60 → 空行；**非终端（管道/重定向）不清屏**、只补一个空行，保证日志可读且不夹 ANSI 转义码。收尾用 `banner()`（不清屏，保留校验结果）。
 3. **阶段顺序**：选界面语言 → 选游戏目录 → 确认要修改的文件 → 安装中 → 校验安装文件 → 完成。
-4. **不设默认语言**：安装器**不写注册表、不改游戏默认语言**。`zh-CN/{Rio,SysGraphic,...}.arc` 等语言包文件与其它交付条目一样由 `payload/METADATA.json` 落盘，语言生效与否沿用游戏自身既有设置（引擎在「注册表无值」时的行为见 [engine-mechanics.md](engine-mechanics.md)「语言包」）。姊妹作那条「写 `HKCU\Software\WillPlus\AdvHD\LanguageSettings`」的工序本作**不采用**。
+4. **不设默认语言**：安装器**不写注册表、不改游戏默认语言**。`zh-CN/{Rio,SysGraphic,...}.arc` 等语言包文件与其它交付条目一样由 `payload/METADATA.json` 落盘，语言生效与否沿用游戏自身既有设置。
 5. **交付面仍由 METADATA 决定**：安装器不写死归档名单，按条目 `kind` 分派（`merge` 走成员重组、`copy` 整档覆盖、`loose` 逐文件复制），显示名由 `LABELS` 表按界面语言取。
 
 ### 4.2 跨脚本接缝（在屏状态跨 `0x07` 跳转的连续性）
 
-**机制前提**：`0x07 <脚本名>` 只是「换一个脚本接着跑」，**不重置在屏图层**。所以「某脚本第一行看到什么」取决于**谁跳进来**——前序脚本末尾的画面会被带进目标脚本。单脚本视角（`perfsync.row_setters`／`perf_rows` 从空屏起算）在结构上看不见这件事；同名的状态规范化（§5.1 的 `writer.align_state`）只覆盖**脚本内**的插入块边界，**接缝不在那两条边界上**。
+**机制前提**：`0x07 <脚本名>` 只是「换一个脚本接着跑」，**不重置在屏图层**。所以「某脚本第一行看到什么」取决于**谁跳进来**——前序脚本末尾的画面会被带进目标脚本。单脚本视角（`perfsync.row_setters`／`perf_rows` 从空屏起算）在结构上看不见这件事；`writer.align_state` 只覆盖**脚本内**的插入块边界，**接缝不在那两条边界上**。
 
 **适用范围＝结构枚举**（不按「哪里测出残留」反推——按缺陷反推等于把筛子钉在已知缺陷上，换一处形态就静默漏检）：
 
@@ -93,15 +97,35 @@
 | ② 残留 | 前序末尾通道中、目标**前缀区**（首条 `0x14` 之前）未被接管的 | 诊断 |
 | ③ 携入 | 残留中、其值**原样活到目标首行**的 | **缺陷（HARD）** |
 
-**为什么不能拿 ① 判**：①非空只说明「前序末尾不同」，不说明「玩家看得到差别」——同一通道会被目标前缀区的显示覆盖。按 ① 判会为 0 收益插入清屏，反而改变首帧淡入。实例与读数见 [lessons-learned.md](lessons-learned.md)「跨脚本跳转不重置在屏图层」条。
+**为什么不能拿 ① 判**：①非空只说明「前序末尾不同」，不说明「玩家看得到差别」——同一通道会被目标前缀区的显示覆盖。按 ① 判会为 0 收益插入清屏，反而改变首帧淡入。
 
 **必须按边分别算，不能按目标聚合**：同一目标可有多个前序（剧情前序、回想列表页 `REPLAY_EXE` 等），各前序末尾状态不同，聚合会造出一个不存在的状态。
 
 **当前定案**：范围 8 脚本（`AGS_001` 整脚本 + `HUS_001`/`KAN_1004`/`KAN_2001`/`KAN_3001_3`/`KAN_3001_4`/`KAN_3002_2`/`KAN_3004_2` 首改动槽位 0），**③ 携入全为空** ⇒ **产物不插任何清屏**。逐脚本读数见 `resource/seam_scope.json`。
 
-**法门只做检测，不改产物**：产出端 `script/build/build_seam_scope.py`（幂等复算并写表）；闸 `script/checks/seam_check.py`（`final_verification` 第 **4c** 项）。双向 HARD：③ 非空（缺治理）／入库表与实算漂移（范围或定案被改而未重定案）。明细写 `tmp/seam_check.md`（逐条入边带两侧状态，不只给计数）。
+**判据自己也会假绿**：首版 `seam_carried` 在算「首行状态」时从空屏起算，于是**无论多严重的残留都算出空集**——闸恒 PASS，正是「单脚本视角」的错误被重写了一遍。修法是「以**前序末尾状态**为初值跑目标前缀区」，并用四条负向用例验收：正常 → PASS；删掉目标前缀区接管 → 报 `hard_new`；前序新增黑幕 → 报 `hard_new`；两侧都有但图名不同 → 报 `hard_diff`。
+
+**法门只做检测，不改产物**：产出端 `script/build/build_seam_scope.py`（幂等复算并写表）；闸 `script/checks/seam_check.py`（`final_verification` 第 **4c** 项）。双向 HARD：③ 非空（缺治理）／入库表与实算漂移。明细写 `tmp/seam_check.md`（逐条入边带两侧状态，不只给计数）。
 
 ⚠️ 若将来往脚本**头部**新增还原内容而该脚本首条显示不接管前序通道，③ 会变非空 ⇒ 要么让还原块自带清屏、要么在头部插入 `37 <通道>`（插到 offset 0 且全量重定基，并与 `0x14` 条数等式、尾表重算一并处理），**不得**静默跳过。
+
+### 4.3 两版引擎差异与跨版本搬运（定案）✅
+
+| | 原版 FD（2013） | Steam FD（MoeNovel） |
+|---|---|---|
+| `AdvHD.exe` | 1,258,130 B（sha `096cab65…`） | 1,948,304 B（sha `ba40ac56…`），发行版加壳、已脱壳 |
+| Lua | **5.1**（`\x1bLuaQ`） | **5.3**（`\x1bLuaS`） |
+| WS2 格式表位置 | `.data` RVA **`0x12DAD8`**（256 个 u32 **绝对地址**指针，ImageBase `0x400000`），**102** 个 opcode 有定义 | `.rdata` `0x57ada8`（相对指针），**160** 个 opcode 有定义 |
+| 表差异 | **96 项完全相同**；**仅 7 项只差尾部字段** | 同左 |
+
+⇒ **两版的 WS2 指令集几乎一致**（"opcode 集不同、原版不可反汇编"的旧说法**已更正**：根因只是**尾字段差异**）。逐 opcode 的补充规则见 [file-formats.md](file-formats.md)「两版操作数格式表与原版脚本转换」；两条硬结论：
+
+- **指令长度完全由格式表决定**（`sub_4D40B0` + `sub_4D45E0` 反汇编证实：流指针按每个类型码实际消耗的字节数前进）⇒ 不补那个多出的类型码，流从该指令起整体错位 ⇒ **跨版本转换是必需的（机制，非分布）**。
+- **转换是纯结构性 padding**（`script/checks/convert_purity.py`：199,983 条指令、剥掉新增字段后与原操作数逐字节相同、0 异常）⇒ 语义风险面只剩「新字段填什么值」；取值复刻 Steam 工具链自身的产出（0 / 0.0）⇒ **参考实现等价**，不是"猜一个可能对的值"。
+
+⚠️ **不要用「未定义 opcode」当跨版本判据**：解析一旦在第 3 条指令失步，后面读到的全是垃圾，撞上任意未定义字节是必然的。跨版本结论必须由不依赖格式表的证据支撑：① 两版 exe 尺寸/sha 不同；② **同名脚本对的原始字节直接可见**（Steam 多写 `0x16` 尾 1 字节、`0x28` 尾 4 字节、`0x11` 插 1 字节）；③ 转换后序言与 Steam 逐字节重合；④ 原版表可把原版脚本端到端自洽解析（108/108）。
+
+⚠️ **分布不是机制**：「多出字段的取值 100% 恒定」只能用来**发现**候选值，定案必须靠机制（反汇编确认按格式表消费字节）＋逐指令校验（纯 padding）＋参考实现等价三段证据链。
 
 ---
 
@@ -114,107 +138,152 @@
 - `script/checks/preflight_corpus.py`（构建前）：语料逐条与 `jp` 在控制标记（`%K`/`%P`）与换行结构（字面 `\n`）上一致；`restore_plan` 全部插入原版行在语料中、非空、无假名、非占位；插入锚点不落在删格集内。
 - `script/checks/verify_restore_content.py`（构建后）：每个 `mixed_censor` 区间的插入槽数 == 原版行数、产物行文本非空、插入槽 `.lng` 中文与语料逐槽一致；`pure_add` 区间的 Steam 新增行仍在产物里。
 
-移植自姊妹作的三个闸（已按本作数据模型重标定，不是路径替换）：
+移植自姊妹作的闸（已按本作数据模型**重标定**，不是路径替换）：
 
-- `script/checks/cg_isolation_check.py`（同名 CG 命名隔离）：9XX 隔离成员齐备且 == 原版字节、原名 == Steam 字节、9XX 只出现在非 B 体、无死成员（见 [resource-naming.md](resource-naming.md) §1）
-- `script/checks/perf_sync_check.py`（演出同步 + **顺序闸**）：逐产物槽比对 `slot_sources` 声明的来源行（`steam` 槽 / `orig` 行），槽自带的语音/显示/清屏/SE/BGM 必须与来源行一致（HARD）；`orig` 槽在屏出现原版与 Steam 两侧都没有的图名判「产物自造」（HARD）；其余在屏差异登记 REVIEW。本作 `perf_sync_map.json` 41 站点全部落地（名单 41 / 落地 41）。**顺序闸**：`replace` 槽（53 条）的产物演出序列必须与原版行 r 的序列**按序一条不差**（`replace_order_diff`：把原版序列当连续块在产物里匹配、允许跳过骨架指令与插入行正文，再断言块后到该槽 `14` 之间只剩骨架），判据与产出端共用 `tool/writer.py::perf_is_presentation` / `_perf_replace_zone`（见 §5.1）。
-- `script/checks/cg_seq_check.py`（CG 序列）：以 `restore_plan` 的 host/whole 脚本为范围，产物 vs 原版按名按序比对。行归属用**前缀模型**（演出/语音/名字 → `0x14`；`0x14` 之后的指令属下一行，见 `doc/file-formats.md`「格内指令的归属次序」）；`CSEV_*` 纳入 CG 类并单列 `steam-censor-variant`。差异按 Steam 侧解释——产物段 ⊆ Steam 序列 ⇒ 继承的审查差异，登记 baseline；两侧都不解释 ⇒ REVIEW；两侧都没有的图名 ⇒ HARD。默认只报告，`--strict` 时 REVIEW 也失败。
-- `script/checks/cg_unlock_check.py`（CG 解锁）：产物每处 CG 显示必须紧跟固有解锁对 `0x0b A 01 0x0b B 01`（白名单 `FDSDEV14_02B/S`：原版与 Steam 两侧都没有该对）；**保留的 Steam 解锁对必须整组保留**（同拍点内必须有 `04 CG_ACHIEVEMENT`，闸 1b）；`04 CG_ACHIEVEMENT` 钩子总数与逐脚本数必须等于 Steam 基线 723 **+ 变体搬运体自带的钩子数 107 − 原版分支剔除的 81 = 749**（原版分支不挂 Steam 成就，见 `variants.ach_removed_counts`）（`tool/variants.body_hook_counts`；双版本各带各的，基线「一个不丢」不变；**不做跨分支重放**——多出的钩子会被本闸当场抓住）。另报告 Steam 有、产物无的 B 编号（鉴赏页按 Steam 编号索引）与原版显示点中完全消失的 CG 名——这两项属鉴赏面，只报告不判失败。
-- `script/checks/perf_consistency_check.py`（CG/立绘 内容一致性）：按语音锚点把产物槽对齐原版行（**先剔除 `resource/orig_deleted.json` 登记的原版被删行**，再应用 `resource/align_fixes.json` 的人工定案；否则整行删除会让等长缺口把后续槽整体映射错 1 行），比较在屏 CG 与立绘；**对齐的是内容不是文件名**——`tool/imgcmp.same_content` 判水印级 PNG（mean<3、>16 像素<3%）与 PNA 图层集相同者等价，不纠正；差异按根因行（own 显示/清屏）归类；`resource/perf_waivers.json` 的槽级豁免直接跳过。
-- `script/checks/pna_id_check.py`（立绘记录号 / 层内修复）：产物所有 `0x39` 记录号必须落在产物 PNA 记录表内；`repair` 记录的子图/box 必须等于原版、非 repair 记录必须等于 Steam 基线；产物引用到「改画记录」时必须已修复或成员已登记 `perf_waivers`；`repair` 不得与 `waive` 重叠。
-- `script/checks/ws2_tail_check.py`（WS2 尾表）：产物每个 `.ws2` 的**末尾 8 字节明文** `[u32 消息数][u32 选项条目数]` 必须等于实算的 `0x14`/`0x0f` 条数。偏小 ⇒ 引擎「已读位图」容量不足 ⇒ 写位越界写坏堆 ⇒ 概率性闪退；见 [file-formats.md](file-formats.md)「尾部 8 字节」与 [lessons-learned.md](lessons-learned.md) 「改写 ws2 必须同步重写末尾 8 字节明文尾表」条。
-- `script/checks/replay_guard_check.py`（回想守卫/出口）：`resource/replay_guards.json` 的 `action=drop` 脚本，产物里 `07 NextFile EVRET` 必须为 0；`action=keep` 脚本的 EVRET 处数必须等于 Steam 基线；**全局**任何宿主不得比 Steam 基线多出 EVRET（= 不得出现孤立的回想出口，见 [route-mechanics.md](route-mechanics.md) §1.5）。
-- `script/checks/seam_check.py`（跨脚本接缝）：`0x07` 跳转**不重置在屏图层** ⇒ 目标脚本第一行看到什么取决于谁跳进来。范围按**结构枚举**（整脚本回填 ∪ 首个改动槽位为 0 的宿主），范围内**所有入边全查**；判据分三层，只有 ③「前序残留**原样活到目标首行**」才判 HARD（①② 只作诊断——前序末尾不同 ≠ 玩家看得到差别，同通道会被目标前缀区的显示覆盖）。入库表 `resource/seam_scope.json`（**空集也列**），与实算不符即 HARD。机制与本节定案见 §4.2。
-- `script/checks/variant_route_check.py`（变体共存，15 脚本 / 8 变量）：路由变量 {1960,1961,1962,1965,1966,1967,1968,1969} 在两侧基线全库 0 占用、产物里只出现在变体脚本；choice 结构**按落盘布局回读**（`resource/slot_sources.json` 的 `[sc].variant.targets`：brA/brB/conf）——条目落点、`0b var val`、`14 "%P"`、`0e` 头、提示句、汇合 `06`；route 的 Steam 体与基线**逐指令等值**（`0x14` 只比正文，绝对偏移按统一 delta 平移），`KAN_3002_2` 的尾跳分叉由表内 `tail_jump_diverges` 声明；choice 的分支 B 体同样逐指令等值 Steam 行区间；`variant`/`vchoice` 槽的中文逐条非空；**画廊解锁点条件可达且归属各自分支**（Steam 站点不丢（还原区间豁免）/ 显示与解锁对同区 / 分支头部无**连续 `0b`** 夹带，政策见 [restoration-scope.md](restoration-scope.md) §8）。
-  - ⚠️ **解锁对的配对口径必须与 `tool/cgunlock.pair_instances` 严格一致**：闸侧只认**相邻**的 `0b <A> 01` + `0b <B> 01`，作用域＝「本显示点之后到下一个 `0x14`／显示点之前」。旧实现「跳过任意指令凑两条 `0b`」会拼出**假对**（实测 `HUS_001` 把原版场景旗标 `1042` 与 Steam 画廊条目号 `1404` 凑成一对，而两者在原版里一个单条出现、一个 0 次，从来不是一对）。两边口径不一致时，**恰是宽松的那一侧在自造结论**。
-  - `targets` 记的是**删解锁组前**的坐标：`variants.apply` 先写表、`cgunlock.plan_bytes` 后删字节（每对 8 B）⇒ 写盘期必须用 `cgunlock.shift_targets()` 按**真实删除区间**（`stat['removed']`，**不得按「每对固定 N 字节」推算**）平移回写，并保留平移前的值到 `targets_pre_cg`；不平移即「落盘布局与产物字节脱钩」。
-- `script/final_verification.py`（全量验收）：归档完整性、调用链、成就触发点、资源配对、零破坏性、可复现性（`--stage build` 时 payload 未重建 ⇒ 明确 SKIP，`--stage release` 强制）、交付项完整性、WS2 线性自洽、语音重指。本作基线：`CG_ACHIEVEMENT` 723 处（+变体搬运体 102 = 825）、`0xF0` 33 处；回想出口期望 = Steam 基线 + 搬运体自带（`variants.body_evret_counts`，仅 `KAN_3002_2` 1 处）；交付归档 13 个。
+- `script/checks/cg_isolation_check.py`（同名 CG 命名隔离）：9XX 隔离成员齐备且 == 原版字节、原名 == Steam 字节、9XX 只出现在非 B 体、无死成员。
+- `script/checks/perf_sync_check.py`（演出同步 + **顺序闸**）：逐产物槽比对 `slot_sources` 声明的来源行（`steam` 槽 / `orig` 行），槽自带的语音/显示/清屏/SE/BGM 必须与来源行一致（HARD）；`orig` 槽在屏出现原版与 Steam 两侧都没有的图名判「产物自造」（HARD）；其余在屏差异登记 REVIEW。本作 `perf_sync_map.json` 41 站点全部落地。**顺序闸**：`replace` 槽（53 条）的产物演出序列必须与原版行 r 的序列**按序一条不差**，判据与产出端共用 `tool/writer.py::perf_is_presentation` / `_perf_replace_zone`。
+- `script/checks/cg_seq_check.py`（CG 序列）：以 `restore_plan` 的 host/whole 脚本为范围，产物 vs 原版按名按序比对。行归属用**前缀模型**（演出/语音/名字 → `0x14`；`0x14` 之后的指令属下一行）；`CSEV_*` 纳入 CG 类并单列 `steam-censor-variant`。差异按 Steam 侧解释——产物段 ⊆ Steam 序列 ⇒ 继承的审查差异，登记 baseline；两侧都不解释 ⇒ REVIEW；两侧都没有的图名 ⇒ HARD。
+- `script/checks/cg_unlock_check.py`（CG 解锁）：产物每处 CG 显示必须紧跟固有解锁对 `0x0b A 01 0x0b B 01`（白名单 `FDSDEV14_02B/S`）；**保留的 Steam 解锁对必须整组保留**（同拍点内必须有 `04 CG_ACHIEVEMENT`）；`04 CG_ACHIEVEMENT` 钩子总数与逐脚本数必须等于 **749 = Steam 基线 723 + 变体搬运体 107 − 原版分支剔除 81**。**不做跨分支重放**——多出的钩子会被本闸当场抓住。
+- `script/checks/perf_consistency_check.py`（CG/立绘 内容一致性）：按语音锚点把产物槽对齐原版行（**先剔除 `resource/orig_deleted.json` 登记的原版被删行**，再应用 `resource/align_fixes.json` 的人工定案），比较在屏 CG 与立绘；**对齐的是内容不是文件名**——`tool/imgcmp.same_content` 判水印级 PNG 与 PNA 图层集相同者等价；差异按根因行归类；`resource/perf_waivers.json` 的槽级豁免直接跳过。
+- `script/checks/pna_id_check.py`（立绘记录号 / 层内修复）。
+- `script/checks/ws2_tail_check.py`（WS2 尾表）：产物每个 `.ws2` 的末尾 8 字节明文必须等于实算的 `0x14`/`0x0f` 条数。
+- `script/checks/replay_guard_check.py`（回想守卫/出口）：**全局**任何宿主不得比 Steam 基线多出 `07 EVRET`（= 不得出现孤立的回想出口，机制与逐脚本定案见 §8.4）。
+- `script/checks/seam_check.py`（跨脚本接缝，见 §4.2）。
+- `script/checks/variant_route_check.py`（变体共存，15 脚本 / 8 变量）：路由变量在两侧基线全库 0 占用、产物里只出现在变体脚本；choice 结构**按落盘布局回读**（`resource/slot_sources.json` 的 `[sc].variant.targets`）；route 的 Steam 体与基线**逐指令等值**；choice 的分支 B 体同样逐指令等值；`variant`/`vchoice` 槽的中文逐条非空；**画廊解锁点条件可达且归属各自分支**。
+  - ⚠️ **解锁对的配对口径必须与 `tool/cgunlock.pair_instances` 严格一致**：闸侧只认**相邻**的 `0b <A> 01` + `0b <B> 01`，作用域＝「本显示点之后到下一个 `0x14`／显示点之前」。旧实现「跳过任意指令凑两条 `0b`」会拼出**假对**（实测把原版场景旗标 `1042` 与 Steam 画廊条目号 `1404` 凑成一对，而两者在原版里一个单条出现、一个 0 次）。两边口径不一致时，**恰是宽松的那一侧在自造结论**。
+  - `targets` 记的是**删解锁组前**的坐标：`variants.apply` 先写表、`cgunlock.plan_bytes` 后删字节 ⇒ 写盘期必须用 `cgunlock.shift_targets()` 按**真实删除区间**（`stat['removed']`，**不得按「每对固定 N 字节」推算**）平移回写，并保留平移前的值到 `targets_pre_cg`。
+- `script/final_verification.py`（全量验收）：归档完整性、调用链、成就触发点、资源配对、零破坏性、可复现性、交付项完整性、WS2 线性自洽、语音重指。本作基线：`CG_ACHIEVEMENT` 749、`0xF0` 33 处；回想出口期望 = Steam 基线 + 搬运体自带（仅 `KAN_3002_2` 1 处）；交付归档 13 个。
 
-`resource/carrier_map.json` 在本作是**实表**（107 脚本 / 8,579 锚点），用于 `build_perf_sync_map.py` 生成演出判定表；产物侧的逐槽对账仍以 `slot_sources`（计划器产出、逐槽权威）为准，闸不直接用承载图推断在屏状态。
+`resource/carrier_map.json` 在本作是**实表**（107 脚本 / 8,579 锚点），用于 `build_perf_sync_map.py` 生成演出判定表；产物侧的逐槽对账仍以 `slot_sources` 为准。
 
 ### 5.1 演出同步 `replace` 的写入契约（`tool/writer.py`）
 
-`replace` 的语义是**「该槽的整段演出 = 原版行 r 的整段演出」**——不是「在屏图集合相同」。
-创作者把**复位 → 显示 → 拖拽/特效 → 渐变 → 计时 → 音频**写成一条有序的指令流；**顺序本身
-就是演出的一部分**。因此落到字节上是**整段替换**，两条缺一不可：
+`replace` 的语义是**「该槽的整段演出 = 原版行 r 的整段演出」**——不是「在屏图集合相同」。创作者把**复位 → 显示 → 拖拽/特效 → 渐变 → 计时 → 音频**写成一条有序的指令流；**顺序本身就是演出的一部分**。因此落到字节上是**整段替换**，两条缺一不可：
 
-1. **宿主侧整段作废**（`_perf_zone_kill`）：该槽前缀区里的演出指令（显示 `33`/`34`、清屏
-   `37`、拖拽 `45`、特效 `47`/`48`/`57`/`66`、渐变 `65`、计时 `11`/`12`、图层权重 `09`、
-   音频 `1e`/`1f`/`28`/`29`、立绘帧号 `39`、`16`/`64`/`3e`）**全部删掉**；只逐字节保留
-   **非演出**：状态写入（`0b`）、流程（`07`/`0f`/`ff`，以及目标在区外的 `01`/`02`/`06`；
-   目标全在区内的 `01`/`02`/`06` 属「演出内分支」，随演出删）、成就与引擎调用
-   （非 `LAYER_ORDER` 的 `04`、`1c`）、名字框（`15`）、`05`、`f0`。
-2. **原版侧整段搬入并保序**（`_perf_replace_zone`）：原版行 r 的前缀区按**原顺序**发出，
-   只排除流程（`01`/`02`/`06`/`07`/`0f`/`ff`）、名字框（`15`，等价且与外层 lng 槽绑定）、
-   非 `LAYER_ORDER` 的引擎调用。落到宿主里占**第一个被删指令的位置**（`_perf_add_anchor`），
-   于是宿主的复位/初始化指令仍在补块之前执行，不会「先画后复位」。
+1. **宿主侧整段作废**（`_perf_zone_kill`）：该槽前缀区里的演出指令（显示 `33`/`34`、清屏 `37`、拖拽 `45`、特效 `47`/`48`/`57`/`66`、渐变 `65`、计时 `11`/`12`、图层权重 `09`、音频 `1e`/`1f`/`28`/`29`、立绘帧号 `39`、`16`/`64`/`3e`）**全部删掉**；只逐字节保留**非演出**：状态写入（`0b`）、流程（`07`/`0f`/`ff`，以及目标在区外的 `01`/`02`/`06`；目标全在区内的 `01`/`02`/`06` 属「演出内分支」，随演出删）、成就与引擎调用（非 `LAYER_ORDER` 的 `04`、`1c`）、名字框（`15`）、`05`、`f0`。
+2. **原版侧整段搬入并保序**（`_perf_replace_zone`）：原版行 r 的前缀区按**原顺序**发出，只排除流程（`01`/`02`/`06`/`07`/`0f`/`ff`）、名字框（`15`）、非 `LAYER_ORDER` 的引擎调用。落到宿主里占**第一个被删指令的位置**（`_perf_add_anchor`：第一个被删指令 → 否则最后一条存活清屏之后 → 否则前缀区开头），于是宿主的复位/初始化指令仍在补块之前执行，不会「先画后被 `37 *` 抹掉」。
 
-> 为什么必须整段、不能只换显示块：宿主残留的 `45`（拖拽）/`47`（特效）/`09`（参数）会作用在
-> **已经被删掉的通道**上——实机表现是**动画错乱**（`HUS_001` 第三行「グライダーって…」前的
-> 上抛动画被丢在空的 `bg02` 上）。详见 [lessons-learned.md](lessons-learned.md) 「补块提前缀区开头」…条／「只换显示块」…条。
+> 为什么必须整段、不能只换显示块：宿主残留的 `45`（拖拽）/`47`（特效）/`09`（参数）会作用在**已经被删掉的通道**上——实机表现是**动画错乱**（上抛动画被丢在空的 `bg02` 上）。同理 `37 *`（通配清屏）与显示块的先后有意义（见 [engine-mechanics.md](engine-mechanics.md)「图层清屏 `0x37`」）。
 
-> 为什么不能只「保序插入显示块」：`37 *`（通配清屏）与显示块的先后有意义，见
-> [lessons-learned.md](lessons-learned.md) 「补块提前缀区开头」…条；`37` 的三种目标形态见
-> [engine-mechanics.md](engine-mechanics.md)「图层清屏 `0x37`」。
+**前置检验（no-op 跳过，`perfsync.site_noop`）**：`replace` 站点在改写前先过三条件——① 文本侧无需还原；② 该槽的**演出序列**已与来源原版行逐条相同（含顺序）；③ 演出引用的素材在交付面且是**原生**的（没被 Steam 改画而我们又没覆盖回原版）。三条全中 ⇒ 「本来就对」：**不改字节**，构建报告记 `noop=`；素材缺/被改画而其它条件满足时打 `! <脚本> 槽 <n> 不能判 no-op：<原因>`，照旧整段替换（不静默降级）。**判定结果不落表**（三表同源，再派生一张必然漂移）：产出端与闸各自用同一批函数现算。当前 53 条 `replace` 站点实测 **no-op = 0**，该检验是纯回归保护。
 
-**前置检验（no-op 跳过，`perfsync.site_noop`）**：`replace` 站点在改写前先过三条件——
-① 文本侧无需还原（该 Steam 槽不落在任何非 `no_action` 的 `restore_scope` 区间里，`scope_text_clean`）；
-② 该槽的**演出序列**已与来源原版行逐条相同（含顺序，`writer.perf_zone_sig` / `perf_expected_sig`）；
-③ 演出引用的素材在交付面且是**原生**的（在 `backup/` 里存在、且 CG/立绘没被 Steam 改画而我们又没覆盖回原版，`perfsync.site_noop` 查 `delivery_names` / `censored_kept_names`）。
-三条全中 ⇒ 该站点「本来就对」：**不改字节**（不删不补），构建报告记 `noop=`；素材缺/被改画而其它条件满足时打 `! <脚本> 槽 <n> 不能判 no-op：<原因>`，照旧整段替换（不静默降级）。
-**判定结果不落表**（`perf_sync_map` / `restore_plan` / `restore_scope` 已三表同源，再派生一张必然漂移）：产出端与闸各自用同一批函数现算。当前 53 条 `replace` 站点实测 **no-op = 0**，该检验是纯回归保护。
+**插入边界状态规范化（两处对齐点）**：`tool/writer.rebuild_host` 在**插入块开头**（对齐「原版第 `r0-1` 行 `14` 落笔时」）与**`replace` 补块发完之后**按原版在屏状态对齐——逐通道发**清屏**（`37 <通道>`），只对「原版该点无图、产物在屏有图」的通道发（**只发「清」是刻意的**：清屏不向格子添加演出 token；需要补/换的情形必须能被闸看见，归入库表，不静默补）。在屏状态沿**已发出的整条产物流**跟踪（族级/通配清屏展开）。当前全库实测两处对齐共发 0 条清屏，属机制护栏。
 
-闸门：`script/checks/perf_consistency_check.py` 逐槽断言「在屏集合 == 原版行 r 的在屏集合」
-（状态模型已展开族级/通配清屏）；`script/checks/restore_asset_coverage.py` 已把
-`replace` 的原版区间纳入资源引用扫描（原版 SE/遮罩/特效名必须能在交付面找到）。
-
-**插入边界状态规范化（移植姊妹作 V-11「对齐状态」机制，两处对齐点）**：`tool/writer.rebuild_host` 在**插入块开头**（对齐「原版第 `r0-1` 行 `14` 落笔时」）与**`replace` 补块发完之后**（对齐「原版该行 `14` 落笔时」——补块＝原版行演出，发完即该行态）按原版在屏状态对齐——逐通道发**清屏**（`37 <通道>`），只对「原版该点无图、产物在屏有图」的通道发（**只发「清」是刻意的**：清屏不向格子添加演出 token；需要补/换的情形必须能被闸看见，归 `perf_sync` / `perf_sync_manual` 入库表，不静默补；`replace` 连删带补只补原版行**自带**的演出，原版行没有对应清时净丢一次「清」——被删 Steam 槽承担的清就此消失，由该处对齐兜底）。在屏状态沿**已发出的整条产物流**跟踪（宿主保留段 + 补块 + 插入块，族级/通配清屏展开）。⇒ 边界净状态不再依赖任何一条指令的存活。当前全库实测两处对齐共发 0 条清屏（边界状态已由逐槽对齐保证），属机制护栏。
-
-闸门（两道，均为 HARD）：
+闸门（三道，均为 HARD）：
 
 - `script/checks/insert_boundary_check.py`：每个**插入块入口**与 **`replace` 站点入口**的在屏状态必须与原版对应点一致（帧身份归一：`norm_sprite` + `_SC` 水印 + 同编号 `S`/`B` 同帧）；缺失/取值不同＝HARD（写盘器只发清，补/换必须走入库表）。
-- `script/checks/op46_flag_check.py`：产物 `0x46` 子层槽绑定标志 ∈ `{0x00,0xf0}`、`0x47` 参数来源标志 ∈ `{0x00,0x10,0xc0}`（均为 Steam 引擎自身词表），原版 `0x80` 计数必须为 0（语义见 [engine-mechanics.md](engine-mechanics.md) 「`0x47 Effect1` 语义与跨引擎标志换算」）。
+- `script/checks/op46_flag_check.py`：产物 `0x46` 子层槽绑定标志 ∈ `{0x00,0xf0}`、`0x47` 参数来源标志 ∈ `{0x00,0x10,0xc0}`（均为 Steam 引擎自身词表），原版 `0x80` 计数必须为 0。
+- **重定基覆盖面必须与「绝对偏移的全部载体」一一对应**：权威定义是「所有承载解码流内绝对偏移的位置」，**不是 `REBASE_FIELDS` 那张表**——`0x0f` 条目是**操作数内部的结构**（`strid` + text + label + 0 + `06 <u32>`），天生不在这类字段表里，必须显式枚举。**回读校验也必须与写入端同口径覆盖全部载体**（只覆盖字段表的回读等于没校验 = 双重盲区）。算条目跳转字段位置时**不加** `off+1`（`ws2dis.choice_entries()` 返回的 `jo` 已是绝对偏移）。
 
 ---
 
 ## 6. 已确认的技术结论
 
 - WS2 为逐字节 rot6 混淆；`0x14` 对白、`0x0f` 选项、`0x34` PNA 显示、`0x33` PNG 显示、`0x04` 调用、`0x07` 跳转（`NextFile`）。
-- **立绘 `0x39` 的 u16 = PNA 记录下标（0 基，含哨兵/空记录）**，不是 `layer_id` 字段；同名 PNA 的记录表跨版本会变（Steam 删哨兵/加层/重排）⇒ 原版来源块必须按 `resource/pna_id_map.json` 换算，记录表不等价者不整名覆盖、改走层内修复（见 [pna-resources.md](pna-resources.md)）。
-- **本作 WS2 操作数格式表**：`AdvHD.exe` 的 `0x57ada8`（.rdata）按原始 opcode 索引，160/256 项有定义；类型码语义为 `0=i8`、`1/2=16位`、`3/4/5=32位`、`6/9/10=NUL 终止串（**含 NUL**，10 大写化）`、`8=占位（0 字节）`、`7=计数标记（先读 u8）`；`0xff`（9 B）与 `0x01`（mode 相关）是表外特例。
+- **立绘 `0x39` 的 u16 = PNA 记录下标（0 基，含哨兵/空记录）**，不是 `layer_id` 字段；同名 PNA 的记录表跨版本会变 ⇒ 原版来源块必须按 `resource/pna_id_map.json` 换算，记录表不等价者不整名覆盖、改走层内修复（见 [pna-resources.md](pna-resources.md)）。
+- **本作 WS2 操作数格式表**：`AdvHD.exe` 的 `0x57ada8`（.rdata）按原始 opcode 索引，160/256 项有定义；类型码语义 `0=i8`、`1/2=16位`、`3/4/5=32位`、`6/9/10=NUL 终止串（**含 NUL**，10 大写化）`、`8=占位（0 字节）`、`7=计数标记（先读 u8）`；`0xff`（9 B）与 `0x01`（mode 相关）是表外特例。
 - **交叉验证**：Steam 侧 111/111 剧本 100% 平铺，且逐脚本 `0x14` 计数 == 官方 `zh-CN/Rio.arc` 同名 `.lng` 条目数。
-- **成就：不注入**（按 ORIG id 注入 `04 CG_ACHIEVEMENT` 是空操作）。但 **`0b` 解锁对不是空操作**，须按 [file-formats.md](file-formats.md)「CG 显示、解锁组与成就钩子」的三条纪律处置；
-  Steam 侧原有的 `0x0b`×2 + `04 CG_ACHIEVEMENT` 属 `KEEP_OPS`/非 `LAYER_ORDER` ⇒ 删格时已被保留。
-  验收 = 产物 `CG_ACHIEVEMENT` 数 == Steam 原有数。
-- **WS2 末尾 8 字节 = 明文尾表** `[u32 消息数][u32 选项条目数]`：引擎按它给「已读位图」（存档目录 `MessageFlag.dat`）分配容量，写位**不查边界**。改写脚本（插入/删格/跨版本搬运）后必须按新条数重写这 8 字节（明文、`encode()` 之后写）；偏小 ⇒ 概率性闪退。闸：`script/checks/ws2_tail_check.py`、`final_verification` 9b；机制见 [file-formats.md](file-formats.md)「尾部 8 字节」、踩坑见 [lessons-learned.md](lessons-learned.md) 「改写 ws2 必须同步重写末尾 8 字节明文尾表」条。
-- **存档/已读表不在本项目范围**：`MessageFlag.dat` 的记录按首次写入的尾表定长、不随脚本增长重算，装了补丁后旧记录可能偏小；这属引擎存档系统的行为，**安装器不读不写**，本项目只负责把**脚本尾表**写对（上一项）。诊断口径见 [engine-mechanics.md](engine-mechanics.md)「已读消息位图」。
+- **成就：不注入**（按 ORIG id 注入 `04 CG_ACHIEVEMENT` 是空操作）。但 **`0b` 解锁对不是空操作**，须按 [file-formats.md](file-formats.md)「CG 显示、解锁组与成就钩子」的三条纪律处置。
+- **WS2 末尾 8 字节 = 明文尾表** `[u32 消息数][u32 选项条目数]`：引擎按它给「已读位图」分配容量，写位**不查边界** ⇒ 改写后必须按新条数重写（明文、`encode()` 之后写）；偏小 ⇒ 概率性闪退。
+- **存档/已读表不在本项目范围**：`MessageFlag.dat` 的记录按首次写入的尾表定长、不随脚本增长重算；安装器不读不写，本项目只负责把**脚本尾表**写对。
 - `.lng` 布局：`u32 count` + `u16[count]` 长度表 + 字符串体；字符串 UTF-16LE 逐字节 XOR，**本作密钥 `0x3E`**。
 - 语言包目录范式：`zh-CN/{AdvHDLang.dll, Fonts.arc, Rio.arc, Script.arc, SysGraphic.arc}`；中文剧本无 ws2，全部经 `.lng` + `NameTable.txt` 注入。
 - 脚本内窄字节按 CP932 解码 ⇒ **简体专用字写不进 ws2**。
-- **本作脚本无尾部追加字节**：以 `0xff`（9 字节）收尾即文件末尾（姊妹作那 8 字节尾在本作不存在）。
-- **`0x0f`（选项菜单）全语料仅 ORIG `BEF_004.ws2` 一处**（Steam 已删）；条目为 `0x5e`/`0x5f` 指令，
-  其中 `0x5e` 操作数**尾部 4 字节**才是条目分支目标（u32 绝对偏移）。
-- **跳转目标落在被删区间**（Steam 的存档续玩检查点，如 `BEF_003_E` 头 `06 -> 0xa820`）⇒ 回落到
-  同一叙事位置的**还原块起点**。
-- **原版格式表缺项**：原版 exe 表只定义 102 个 opcode，`BEF_004.ws2` 用到 `0x5f`/`0x80` ⇒ 经验修补
-  `tool/ws2dis.ORIG_TABLE_PATCH`（借 Steam 表形状）。
-- 本作语音命名（实测）：**原版 = `<角色名>_<4位>.ogg`**（`KOTORI_0140.ogg`、`AGEHA_0468.ogg`、`KANA_0564.ogg`）；**Steam = `V<3字母><4位>.ogg`**（`VASA0009.ogg`、`VYOR0025.ogg`、`VKAN0181.ogg`）——**两套命名，需映射表**（注意 `SUB-TITLE_*.ogg` 不在 `Voice.arc` 内）。
-- ⚠️ 原版与 Steam 的 **WS2 指令集几乎一致**（两表 96 项相同、仅 7 项差尾字段；如 `0x14`：原版 `[4,6,8,6,8]` vs Steam `[4,6,8,6,8,0]`），差异只在 **Lua 版本**（5.1 vs 5.3）⇒ **跨版本搬运可行**（见 [route-mechanics.md](route-mechanics.md) §5.1）。
+- **本作脚本无尾部追加字节**：以 `0xff`（9 字节）收尾即文件末尾（那 8 字节尾表在 `0xff` 之前讨论的是成员末尾，见上）。
+- **`0x0f`（选项菜单）全语料在产物里由变体共存产生**；原版仅 `BEF_004.ws2` 一处。条目为 `0x5e`/`0x5f` 指令，`0x5e` 操作数**尾部 4 字节**才是分支目标（u32 绝对偏移）。
+- **跳转目标落在被删区间**（Steam 的存档续玩检查点）⇒ 回落到同一叙事位置的**还原块起点**。
+- **原版格式表缺项**：原版 exe 表只定义 102 个 opcode，`BEF_004.ws2` 用到 `0x5f`/`0x80` ⇒ 经验修补 `tool/ws2dis.ORIG_TABLE_PATCH`（借 Steam 表形状）。**含 `0x1b` 的 orig span 不得进插入区间**（`0x1b` 是唯一的「原版格式更大」特例，orig→steam 转换只补字节不会删字段）。
+- 本作语音命名（实测）：**原版 = `<角色名>_<4位>.ogg`**（`KOTORI_0140.ogg`、`AGEHA_0468.ogg`）；**Steam = `V<3字母><4位>.ogg`**（`VASA0009.ogg`、`VKAN0181.ogg`）——**两套命名，需映射表**（注意 `SUB-TITLE_*.ogg` 不在 `Voice.arc` 内）。
+- **`0x45`/`0x47` 的动画组是「读-改-写」链**，坐标从不出现在脚本里（全部经浮点变量表中转）；映射层差异改参数改不了，只能逐点改写指令（见 [engine-mechanics.md](engine-mechanics.md)）。
+- **自定义 Lua 5.3 字节码**：字符串长度是 1 字节（`len+1`，载荷不带 NUL）；**opcode 数值在本引擎相对上游 5.3 整体错位一位**（`luadis53` 在索引 9 插了 `OP_UNKNOWN9`）；**跳转 `sBx` 偏置 = `((1<<18)-1)>>1 = 131071`，不是 131072**（读写同一错偏置时往返看不出来，只有"插入新跳转"才暴露）。
 
+---
 
 ## 7. 待办
 
 1. ~~S0 标定本作 WS2 操作数格式表~~ ✅ 已完成（见 §6）。
-2. ~~导出原版 `AdvHD.exe` 的格式表~~ ✅ 已完成 → `resource/ws2_formats_orig.json`（原版 107/108 剧本 100% 平铺）。
-3. 差分扫描：脚本级（跳转/`0x14` 槽位/语音指令）+ 成员级 + 像素级（脚本级工具已就绪，**原版亦可反汇编**）。
-4. ~~**L1**：补回 `AGS_001.ws2`~~ ✅ 已完成（跨版本转换 + 147 处成就，`asset/Rio.arc` 新成员）；~~**L6** 入口 UI~~ ✅ 已完成并实机通过：按钮图形（中/英两版，定版入 `resource/route_entry/`）+ 按钮表 7→8 + 逐按钮动画上界 8 + PNA 记录 19/20 + 角色高亮 Cast（记录 29）+ `StorySelCursor` 的 `id==102` 分支（见 [route-mechanics.md](route-mechanics.md) §0.1）。
-5. ~~**L2**：就地还原~~ ✅ 已完成（14 脚本，`drops`/`inserts` 落地；成就站点覆盖 100%、`%LC` 转 Steam 键、`KAN_3002_2` 尾跳改指 `KAN_3003_E`；**回想出口三连按 `resource/replay_guards.json` 剥离**——Steam 侧头部入口分派已删，只搬出口会在场景末尾提前回主菜单，见 [route-mechanics.md](route-mechanics.md) §1.5）。
-6. ~~**L5 中文**：lng 重建~~ ✅ 已完成（`asset/zh-CN/Rio.arc`：15 个 `.lng` 整体重建，条数 == 槽数、逐条非空、无假名残留）。
-7. **S5 校验 / S6 发布**：跑 [acceptance-criteria.md](acceptance-criteria.md) 全闸 → `script/generate_payload.py`（`asset/` → `payload/` + `METADATA.json`，自带回读重放）→ `bash script/pack.sh`（PyInstaller 安装器 → `releases/`）。
-8. **L3 画面还原 + L4 素材补齐** ✅ 已完成（同一个写盘器 `script/build/build_assets.py`：`overwrite` 82 ／ `isolate` 5 ／ `insert_orig` 13 ／ `keep` 22；并集补入覆盖 `Chip1/2/7/8/9`、`Graphic`、`Se`、`Voice` 共 8 档，资源覆盖闸 0 缺口）。
-9. **残余**：③ `BEF_004` 的 `0x0f` 选项菜单文案仍是日文（原版即嵌在脚本窄字节里）。
+2. ~~导出原版 `AdvHD.exe` 的格式表~~ ✅ 已完成 → `resource/ws2_formats_orig.json`。
+3. ~~**L1**：补回 `AGS_001.ws2`~~ ✅ 已完成（跨版本转换，`asset/Rio.arc` 新成员）。
+4. ~~**L6** 入口 UI~~ ✅ 已完成并实机通过（见 §9）。
+5. ~~**L2**：就地还原~~ ✅ 已完成（14 脚本，`drops`/`inserts` 落地；成就站点覆盖 100%、`%LC` 转 Steam 键、`KAN_3002_2` 尾跳改指 `KAN_3003_E`、回想出口三连剥离）。
+6. ~~**L5 中文**：lng 重建~~ ✅ 已完成（15 个 `.lng` 整体重建，条数 == 槽数、逐条非空、无假名残留）。
+7. ~~**L3 画面还原 + L4 素材补齐**~~ ✅ 已完成（同一写盘器；资源覆盖闸 0 缺口）。
+8. **S5 校验 / S6 发布**：跑 [acceptance-criteria.md](acceptance-criteria.md) 全闸 → `script/generate_payload.py`（`asset/` → `payload/` + `METADATA.json`，自带回读重放）→ `bash script/pack.sh`（PyInstaller 安装器 → `releases/`）。
+9. **残余**：`BEF_004` 的 `0x0f` 选项菜单文案仍是日文（原版即嵌在脚本窄字节里）；回想条目 `AGS_01/02/03`（非阻塞）；画廊 `CG_PAGE01–04`（最低优先级）。
+10. **`cg_seq_check` 继承的 Steam 审查差异**尚未逐条裁定是否改写回原版 CG（当前 3 段 = 变体共存追加的 Steam 体 CSEV 段，登记为继承审查差异）；`perf_sync_check` 的 REVIEW 已归零。
 
-## 8. 与既有产物的关系
+---
+
+## 8. 路线入口（L6）与回想机制的实现依据
+
+目标与缺口清单见 [restoration-targets.md](restoration-targets.md) §L6。本节只写**实现依据与坑**。
+
+### 8.1 按钮表与滑入动画上界（Lua 字节码改写）
+
+`LegacyGame.lua` 的 `StoryMenuInit`（proto `142/8`）：`NEWTABLE` 表长 7→8、在 `SETLIST` 前插一条 `LOADK R12 := 102`、`SETLIST` 覆盖数 7→8、`FOR` 上界常量 7→8；新增常量**追加到常量池末尾**（既有下标不变）；插入指令会平移 pc，写盘器**重算全部 sBx**（`JMP`/`FORLOOP`/`FORPREP`/`TFORLOOP`）。
+
+⚠️ **`MenuEffectStart`（proto `142/4`）是另一处 `FOR i = 1, 7` 的硬编码上界**（开界面时逐个按钮做「从 `(目标−100,−100)` 缓动到目标位」）。表改了、遍历上界没改 ⇒ 新按钮能显示能点，但**没有原生滑入动画**（实机表现为"直接出现"）。取消动画的 `CancelMenuEffect`（`142/5`）走 `pairs(EffectButtonKeyList)`，无需改。
+
+**纪律**：凡把「一份数据表」扩长，必须把**所有按该项数逐一遍历的地方**都列出来核（数值 `FOR` 上界、`#list`、写死的下标上限、`array=n` 的预分配大小），并加一条**可机检的断言**覆盖全部遍历点（本作 = `check_route_entry.py` 对 `[142,8]` 与 `[142,4]` 两处分别断言「上界 = 8 的循环恰有 1 个、上界 = 7 的循环 0 个」）。
+
+### 8.2 按钮图形怎么来（位图逐字拼字）
+
+官中的 7 个按钮是**位图**（字体/字号/蓝色填充/白描边/45° 旋转/字距全部固化）。重新用字体排版无法复刻描边与亚像素位置 ⇒ 采用**逐字拼字**：
+
+- 目标文案 `姬城姐妹的日常` 与官中既有按钮 `风户姐妹的日常` **等长（7 字）且同字体同字距** ⇒ 只需把左侧 2 字位（风/户）换成 姬/城（取自官中按钮 `姬城萤的场合`）。其余 5 字**逐像素保留**。
+- 字距与字格原点差**运行时从像素实测**（蓝色连通域质心做公共斜率最小二乘 + 共有字「的」锚定），不硬编码；实测字距 ≈ 14.71 px、原点差 −0.91 px ⇒ 平移 −15.62 px。
+- **位移动作用「整数像素拷贝」而非重采样**：1 个字位 ≈ `advance/√2` ≈ 11.05 px，取整到 11 后残余 0.05 px。双三次重采样会在硬边上振铃，往返量化会留下可见噪点。
+- **掩膜用硬边、不羽化**：掩膜外**逐字节**保留官中按钮、掩膜内**逐字节**取来源整平移。⚠️ **不能羽化**——实测「姬」的描边左缘距掩膜左界只有 1.4 px，而 σ=1 的羽化核影响半径约 3 px ⇒ 羽化带会压在描边上，把白描边压暗 7–22 级（看起来是「沿描边散布的小黑点」）。硬要求：**掩膜边界落在底板上、字形墨迹整段在掩膜内部**，落地前先量清墨迹到边界的余量；余量小于羽化半径就不许羽化。
+- **底板是半透明的**：官方按钮底板是半透明白（实测 78.8% 的底板像素 `RGB == alpha`），文字不透明 ⇒ 万一要软化掩膜，混合必须在**预乘空间**做（直接线性混两个直通 RGBA 会把 RGB 往 0 拉，在半透明处留下蓝/黑斑）。
+- **PNG 辅助块必须保留**：官中按钮带 `gAMA=45455`、`cHRM=sRGB`、**`bKGD=(255,255,255)`**、`pHYs`、`tEXt`；用 PIL 新存会全丢。`bKGD` 是「不支持 alpha 的查看器」合成时用的背景色（白）——丢了以后不同谱的查看器会把半透明底板往黑里合成，近透明像素看上去就是「黑点」。做法：保留模板的全部非 IDAT 块，只换 IDAT。⚠️ 像素级统计（连通域、暗点计数）新旧一致仍拦不住这类问题，必须从**文件结构**上比。
+- 产物已**定版入库**为 `resource/route_entry/ags_button_cn_{on,def}.png`；**build 只读入库件**（即便理论上可由脚本再生），并用 `tool.agsbutton.verify` 对 `backup/` 的官方按钮复核五道闸：7 字位 + 箭头、未替换字位与官中目标同位、替换位等于来源平移后位置、**掩膜内逐字节 = 来源整数平移 / 掩膜外逐字节 = 目标**、**PNG 辅助块与官中目标一致**。
+
+### 8.3 PNA 图层：不改层序
+
+- **子层编号 = PNA 记录下标**（含哨兵）。因此「插入 2 层」会把 22 之后的**全部子层号平移**，逼着把 Lua 里 `22..28 / 31..39 / 41..43` 等字面量全改一遍，还要同步改 base 同名 PNA。**改哨兵/空层为真实图层则记录数不变、子层号不变**，只需动 Lua 的按钮表与 FOR 上界。代价是按钮组末尾的 `u0=2` 哨兵没了，而 PNA 里本就有无哨兵组（记录 `41..44` 与开头 `0..3`）⇒ 判定安全。
+- 按钮落点：`SYS_C_Story.pna` 记录 **19（on/亮）、20（def/暗）**。几何 `on = 2i+3`、`def = 2i+4`（i 从 1）；斜排步进 def ≈ −86.83/级、on = def + (13,13)。
+- **英/默认 UI**（`getUItype() != 1`）用的是 **base `SysGraphic.arc` 的 `SYS_Story.pna`**，而 Lua 按钮表是两语言共用的 ⇒ base PNA 必须也补上记录 19/20，否则第 8 个按钮落在哨兵上、英文模式下不可见。图形**直接取原版日文**（原版记录 7/8 = 「アフターストーリー：姫城姉妹編」，字节保真）⇒ 本项目不做英文化，英文模式下入口文字与线路内容均为日文。base 的按钮与中文 PNA **在屏位置一致**（实测第 7 按钮底板对齐偏移 `(0,-1)`、失配率 0.24%），沿用原版图形自带的 box 约定：on `(-2,-60)`、def `(-15,-73)`（canvas 251 高；与中文的 −61/−74 在屏等价）。
+
+### 8.4 角色高亮（Cast）与普通子层的 `initSubLayer`
+
+选/悬停某个入口时，除按钮高亮外还高亮该线对应的**整幅 Cast 图**（`SYS_Story`/`SYS_C_Story` 记录 22..28）。
+
+- Steam 的删改：原版 7 张 Cast（22..28）对应 NOV/AGS/HUS/KAN/HOT/BEF/AFT；Steam 把第 2 张（AGS）删了，把 22 让给朱莉线的大立绘，Cast 顺延到 23..28。逐层互比（在屏合成后按平均绝对差取最小）确认 `orig23` 无对应 ⇒ 它就是 AGS 那张。
+- 素材：原版 `SYS_Story.pna` 记录 **23**（1294×770、box `(-14,9)`）字节保真落到 `resource/route_entry/cast_highlight_ags.png`，再搬入两份 PNA 的记录 **29**（原为哨兵；改哨兵不改记录数）。
+- 映射（Lua `StorySelCursor`，proto `142/9`）：原公式只覆盖 101..107，且 `102` 与 `103` 落在同一格 ⇒ 加 `if id == 102 then setSubLayerVisible(29, 1)` 分支，然后**复用既有 hide 31..39 循环**再返回。
+- ⚠️ **三处都要跟着扩**：`initSubLayer` 循环（`142/8`，22..28）、开界面时 hide 循环（`142/4`）、每次选择时 hide 循环（`142/9`），上界 28→29。**普通子层不 `initSubLayer` 则 `setSubLayerVisible` 静默无效**（引擎侧没有这个子层对象，可见性调用被静默丢弃）——实机表现是**所有角色消失、只剩背景**。**按钮子层是例外**（由 button 系统 `bt_addLayer` 建立，不需要 `initSubLayer`）。
+- ⚠️ **跳进既有数值 FOR 循环必须落在「init 的 LOADK」**，不能落在 `FORPREP`：数值 FOR 的三条 `LOADK`（init/limit/step）在 `FORPREP` **之前**，直接跳到 `FORPREP` 时寄存器还是分支里刚写进去的值 ⇒ 实机报 `'for' limit must be a number`。写盘器显式断言「跳点 = init LOADK、其后两条也是 LOADK、再后是 FORPREP、且 init 的 A 与 FORPREP 的 A 一致」。这类错误**静态反汇编看着完全正常**，只有实机跑到该分支才暴露 ⇒ 「跳进既有循环」的分支必须逐个入口实机悬停一遍。
+- ⚠️ **闸门除了查「循环上界」，还要查「被显示的子层确实在某个 `initSubLayer` 循环的范围内」**，否则「代码跑通、画面空白」这类失败没有机检。
+
+### 8.5 回想「入口 / 出口」必须成对
+
+原版每个可回想脚本在**头部**有入口分派（`01 flag[127]==1` + `01 var[110]==k` + `06 Jump <场景起点>`）、在**场景末尾**有配对的出口三连（同两条 `01` + `07 NextFile "EVRET"`）：
+
+- 正常播放：`flag[127]==0` ⇒ 条件不成立 ⇒ 两条都**跳到续场段**（`0b flag[106x]=1` → `11/12 timer01` → 下一场景 BG），继续整条路线；
+- 回想重播：`flag[127]==1` 且 `var[110]==k` ⇒ 从头部直跳 H 场景入口、播到末尾经 `EVRET` 回收（回主菜单）。
+
+**Steam 把头部那一簇删掉了**（宿主中只有 `BEF_003_E`（兼作存档续玩）与 `KAN_3002_2_E` 各留 1 对，其余 12 个宿主 `01(127)` 均为 0 处），因此**只搬出口 = 退化成孤儿**：只要 `flag[127]=1` 且 `var[110]==k`（本构建 `flag127` 的置 0 点落在 `01` 两分支都落不到的死代码里，实际不会被清），**正常播放**也会在该场景末尾 `NextFile EVRET` → 主菜单，把它后面的场景整段吃掉。实机表现就是「某场景播完直接回主菜单 + 后面剧情丢失」。
+
+| 脚本 | 原版守卫 | Steam 守卫 | 处置（`resource/replay_guards.json`） |
+|---|---|---|---|
+| `HUS_001` | 入口+出口 | 无 | **drop**（剥离出口三连） |
+| `AFT_003` | 入口+出口 | 无 | **drop** |
+| `AFT_007_3` | 入口+出口 | 无 | **drop** |
+| `BEF_004` | 入口+出口 | 无 | **drop** |
+| `HOT_004` | 入口+出口 | 无 | **drop** |
+| `BEF_003` | 出口（块外，本就不搬） | **入口**（兼作存档续玩检查点） | **keep** |
+| `KAN_3002_2` | 入口+出口 | 仅出口 | **keep**（还原后入口回来，重新成对） |
+
+- 写盘：`script/build/build_patch.py` 识别三连 → 按表核 `action` → 交 `tool/writer.py` 的 `skip_orig` 剥离并重定基；产物闸 `script/checks/replay_guard_check.py`（产物 `07 EVRET` 处数不得超过 Steam 基线）。
+- ⚠️ **闸要落在「产物 vs Steam 基线」的增量上**：只看「产物是否有 EVRET」会漏掉 `KAN_3002_2`（Steam 本来就有）与 `BEF_003`（Steam 自带入口分派、本就该 keep）两种正当形态。
+- ⚠️ 判定「这里是终场景还是被截断」必须回到**原版同名脚本**看尾跳，不能凭「回主菜单」本身下结论：本作 `HUS_001` 原版尾跳也是 `TITLE`（终场景 = 屋顶花火 + 流水素面尾声）。
+- ⚠️ **尾跳硬接不是还原**：把 `HUS_001_E` 的尾跳由 `TITLE` 硬改成 `AGS_001`，玩家会以为「风户线结束后还有一段」——那一段其实是**姬城あげは线**。本项目的入口是第 8 个按钮。
+- ⚠️ **存档跨版本/跨补丁不能续页**：本引擎的存档是「运行时对象图快照 + 指向脚本的游标」；脚本被重写后旧游标落在新脚本的**指令中部**，快照能画出上一句但下一条命令取不到 ⇒ 卡死。这是**必然结果**，不是脚本缺陷；对外必须显式声明「旧存档（原版或其它补丁）不可继续，请从路线入口重开」。「快照能显示 ≠ 能继续」，「尾跳硬接」也不是原版内容。
+
+---
+
+## 9. 与既有产物的关系
 
 - 本项目**只依赖** Steam 基线（`backup/`）与原版发行版（`orig_dir()`）；改动面由自己的差分扫描得出。
 - `tool/` 与 `doc/` 中引擎通用部分来自姊妹作项目；引擎层最新结论以 GalRev 为准，本作标定值以本项目为准。
+- **不采用**姊妹作的若干工序：写注册表设默认语言、后日谈（L4）施工层、`verify_sync.py` 的 `R.*` 三元组断言（本作以 `final_verification.py` + `script/checks/*` 为准）。

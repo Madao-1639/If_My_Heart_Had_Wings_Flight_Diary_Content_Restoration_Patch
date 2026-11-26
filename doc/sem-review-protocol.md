@@ -1,7 +1,6 @@
 # 逐行通读评审协议
 
-> ⚠️ **本文自姊妹作项目《在这苍穹展翅》内容恢复补丁迁移，属引擎通用知识，可直接复用；其中出现的本作专属标定值（脚本名、资源名、路线前缀、偏移、常量）必须按本作重新标定。**
-> 迁移状态见 [README.md](README.md)「文档清单与来源」。引擎层最新结论以 GalRev（`D:\My_Code\tmp\GamePatch\GalRevserse\GalRev\docs`）为准。
+> 本文只写**评审者的判据与交付格式**；语料规则族见 [script-text-extraction.md](script-text-extraction.md) §3，内容面闸见 [acceptance-criteria.md](acceptance-criteria.md)。
 
 
 给「中文成品逐行通读」评审执行者（subagent 或人工）的判定与交付规则。提案与凭证都是过程稿，留在 `tmp/`；通过机检的条目按槽位**增量并入**改动表 `resource/corpus/review_fixes.jsonl`（`from` 记 `pin_zsweep`）。`script/corpus/merge_fixes.py` 的全表重建要求语境层源层齐备，缺源层即拒写，因此新一轮不走全表重建。

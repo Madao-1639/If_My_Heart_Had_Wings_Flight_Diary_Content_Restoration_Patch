@@ -7,7 +7,7 @@
 1. **线路完备**：补回被删的**姬城姐妹线**（姫城あげは `AGS_*` + 姫城ほたる `HOT_*`），**同时保住**朱莉线（`AKA_*` / `Rio1.arc` / `Chip10.arc`）
 2. **线路完整**：还原现存路线内被删减、被替换的段落（指令级差分）
 3. **中文覆盖**：还原内容都有中文；缺语料时**以原版日文为唯一依据**就地翻译
-4. **保留 Steam 成就**：Steam 演绎路径上的成就触发点（`CG_ACHIEVEMENT`）一个不丢；**原版演绎不挂 Steam 的解锁对与成就点**（成就由 Steam 分支原生提供，见 `doc/restoration-scope.md` §8）
+4. **保留 Steam 成就**：Steam 演绎路径上的成就触发点（`CG_ACHIEVEMENT`）一个不丢；**原版演绎不挂 Steam 的解锁对与成就点**（成就由 Steam 分支原生提供，见 `doc/restoration-targets.md`「变体共存」）
 5. **改动面收敛**：只改写**还原范围内**的内容；同名素材的内容差**一律整名覆盖**回原版，重编码噪声不动
 
 ## 项目背景
@@ -49,7 +49,7 @@
 - 修改脚本改写逻辑 → 更新 `doc/file-formats.md`
 - 修改立绘记录号映射 / 层内修复（`resource/pna_id_map.json`、`0x39` 换算、`pna_repair`）→ 同步 `doc/pna-resources.md`、`doc/resource-naming.md`、`script/build/build_pna_id_map.py`、`script/build/build_patch.py`、`script/build/build_pna_repair.py`、`script/checks/pna_id_check.py`
 - 新增资源命名规则 / 修改**同名素材冲突的处置方针** → 更新 `doc/resource-naming.md`，并同步 `doc/restoration-targets.md`、`doc/restoration-route.md`、`doc/acceptance-criteria.md`
-- 修改**路线机制认知 / 入口开关 / 回想条目** → 更新 `doc/route-mechanics.md`
+- 修改**路线机制认知 / 入口开关 / 回想条目** → 更新 `doc/restoration-targets.md` §L6 与 `doc/restoration-route.md` §8（引擎侧行为改 `doc/engine-mechanics.md`）
 - 修改**对齐来源**（承载图锚 / 语音自证 / 等长缺口内插 / 人工定案 / 原版整行删除）→ 同步 `tool/perfsync.py`、`script/checks/perf_consistency_check.py`、`resource/align_fixes.json`、`resource/orig_deleted.json`、`resource/carrier_quirks.json`
 - 新增或修改 `resource/` 输入表 → 更新 `resource/README.md`（表结构 + 生产者／消费方）
 - 修改调用链结构 → 更新 `doc/restoration-route.md`
@@ -134,15 +134,13 @@
 ## 参考文档
 
 - [doc/README.md](doc/README.md) - 文档索引与阅读路径
-- [doc/restoration-targets.md](doc/restoration-targets.md) - 还原目标、范围分层与判定标准
-- [doc/restoration-route.md](doc/restoration-route.md) - 还原路线、流水线与发布链
-- [doc/route-mechanics.md](doc/route-mechanics.md) - 路线机制与「线路完备」可行性
+- [doc/restoration-targets.md](doc/restoration-targets.md) - 还原目标、范围分层、判定标准与逐剧本还原范围
+- [doc/restoration-route.md](doc/restoration-route.md) - 还原路线、流水线、验收闸、L6 入口实现与发布链
 - [doc/file-formats.md](doc/file-formats.md) - 文件格式规范
 - [doc/engine-mechanics.md](doc/engine-mechanics.md) - 引擎运行时机制
 - [doc/achievement-mechanics.md](doc/achievement-mechanics.md) - 成就系统机制
 - [doc/resource-naming.md](doc/resource-naming.md) - 资源命名与号段规范
 - [doc/pna-resources.md](doc/pna-resources.md) - PNA 图层资源与命名规则
-- [doc/afterstory-mechanics.md](doc/afterstory-mechanics.md) - 后日谈/回想机制
 - [doc/script-text-extraction.md](doc/script-text-extraction.md) - 脚本文本提取与译文匹配
 - [doc/sem-review-protocol.md](doc/sem-review-protocol.md) - 全量逐行通读的评审判据
 - [doc/lessons-learned.md](doc/lessons-learned.md) - 问题记录

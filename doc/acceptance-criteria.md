@@ -1,7 +1,6 @@
 # 验收标准
 
-> ⚠️ **本文自姊妹作项目迁移：机检项已按本作重标定（见下「本作机检基线」），其余条目仍含姊妹作专属结论（`ASA_*`/`YOR_*`/922 处等），待逐条重做。** 引用前先核对本作事实。
-> 迁移状态见 [README.md](README.md)「文档清单与来源」。
+> 「本作机检基线」一节是逐闸的**本作读数**，与之冲突的旧数字一律以本节为准。闸的实现说明见 [restoration-route.md](restoration-route.md) §5。
 
 ## 本作机检基线（现行）
 
@@ -27,7 +26,7 @@
 | 文本槽位等式 | `python script/build/build_lng.py`（内建断言） | 逐脚本 `lng 条数 == 0x14 条数 + Σ(0f count)`；`BEF_004` = 556 官方 + 390 语料 + **2 选项** = 948 |
 | 资源覆盖 | `python script/checks/restore_asset_coverage.py` | 0 缺口 |
 | 转换纯度 | `python script/checks/convert_purity.py` | 199,983 条指令 0 异常 |
-| 插入边界状态 | `python script/checks/insert_boundary_check.py` | 60 个插入块入口 + 53 个 `replace` 站点入口的在屏状态 == 原版对应点（帧身份归一：`norm_sprite` + `_SC` + 同编号 `S`/`B` 同帧）；缺失/取值不同＝HARD。写盘器在**插入块开头**与 **`replace` 补块之后**按原版对应点状态发清屏（`tool/writer.align_state`，移植姊妹作 V-11「只发清」机制，两处对齐点），补/换类修正必须走入库表、不得静默补 |
+| 插入边界状态 | `python script/checks/insert_boundary_check.py` | 60 个插入块入口 + 53 个 `replace` 站点入口的在屏状态 == 原版对应点（帧身份归一：`norm_sprite` + `_SC` + 同编号 `S`/`B` 同帧）；缺失/取值不同＝HARD。写盘器在**插入块开头**与 **`replace` 补块之后**按原版对应点状态发清屏（`tool/writer.align_state`，移植姊妹作「只发清」机制，两处对齐点；见 [restoration-route.md](restoration-route.md) §5.1），补/换类修正必须走入库表、不得静默补 |
 | 跨脚本接缝 | `python script/checks/seam_check.py`（`final_verification` 4c） | 范围按**结构枚举** 8 脚本（`AGS_001` 整脚本回填 + `HUS_001`/`KAN_1004`/`KAN_2001`/`KAN_3001_3`/`KAN_3001_4`/`KAN_3002_2`/`KAN_3004_2` 首个改动槽位为 0），范围内**所有入边全查**；③ 携入 **0**、入库表漂移 **0**。①② 诊断非空 2 处（`KAN_2001` 并集差 `bg01`、`KAN_3001_3` 残留 `ev`，均两侧同值；详见 `resource/seam_scope.json`）。**本闸是纯检测，不改产物**；机制与定案见 [restoration-route.md](restoration-route.md) §4.2 |
 | `0x46`/`0x47` 标志词表 | `python script/checks/op46_flag_check.py` | 产物所有 `0x46` 子层槽绑定标志 ∈ `{0x00,0xf0}`、所有 `0x47` 参数来源标志 ∈ `{0x00,0x10,0xc0}`（均为 Steam 引擎自身词表）；原版取值（`0x80`）计数 = 0（跨引擎归一 `tool/ws2conv.norm_flags`；语义与依据见 [engine-mechanics.md](engine-mechanics.md)「`0x47 Effect1` 语义与跨引擎标志换算」） |
 
@@ -53,11 +52,11 @@
 - [ ] **画廊解锁点条件可达且归属各自分支**（变体脚本）：Steam 画廊显示站点不丢、站点显示与其解锁对同区、分支头部无 `0b`/`04 CG_ACHIEVEMENT` 夹带（`script/checks/variant_route_check.py` §5）；**不得跨分支重放**（会把任选一支都变成全解锁）
 - [ ] **保留的解锁对必须整组保留**：还原替换时原位保留的 Steam 解锁对，同拍点内必须有 `04 CG_ACHIEVEMENT`（`script/checks/cg_unlock_check.py` 闸 1b，实测 766 个实例全带）——只留 `0b` 对不留钩子＝画廊条目会亮而成就静默不弹
 - [ ] **WS2 尾表正确**：每个被改写的 `.ws2` 末尾 8 字节明文 `[u32 消息数][u32 选项条目数]` == 实算的 `0x14`/`0x0f` 条数（`script/checks/ws2_tail_check.py`、`final_verification` 9b）。偏小 ⇒ 引擎「已读位图」容量不足 ⇒ 写位越界写坏堆 ⇒ 概率性闪退（`doc/file-formats.md`『尾部 8 字节』）
-- [ ] **宿主脚本不得出现孤立的回想出口**：产物 `07 NextFile EVRET` 处数不得超过 Steam 基线（`script/checks/replay_guard_check.py` + `resource/replay_guards.json`，见 [route-mechanics.md](route-mechanics.md) §1.5）
-- [ ] 原地插入的还原内容片段之后，脚本原有的其余部分（包括 Steam 版新增的成就调用指令）未被破坏或误删。删格**只移除被删文本行的正文指令 `14` 与其名字框指令 `15`**（守卫＝不改变任何存活格的生效名字框），**格内其余指令（演出、变量与布尔写入、图层调用、跳转、成就调用）逐字节原位**（见 [restoration-route.md](restoration-route.md) §7 V-9）
+- [ ] **宿主脚本不得出现孤立的回想出口**：产物 `07 NextFile EVRET` 处数不得超过 Steam 基线（`script/checks/replay_guard_check.py` + `resource/replay_guards.json`，机制与逐脚本定案见 [restoration-route.md](restoration-route.md) §8.5）
+- [ ] 原地插入的还原内容片段之后，脚本原有的其余部分（包括 Steam 版新增的成就调用指令）未被破坏或误删。删格**只移除被删文本行的正文指令 `14` 与其名字框指令 `15`**（守卫＝不改变任何存活格的生效名字框），**格内其余指令（演出、变量与布尔写入、图层调用、跳转、成就调用）逐字节原位**（见 [restoration-route.md](restoration-route.md) §5.1 与 [file-formats.md](file-formats.md)「格内指令的归属次序」）
 - [ ] **跨脚本接缝的入场状态连续**：`0x07` 跳转不重置在屏图层 ⇒ 目标脚本第一行看到什么取决于谁跳进来。范围按**结构枚举**（整脚本回填 ∪ 首个改动槽位为 0 的宿主），范围内**所有入边全查**；判据 ③「前序残留**原样活到目标首行**」为空（①② 只作诊断）。`resource/seam_scope.json` 逐脚本登记（**空集也列**），与实算不符即 HARD。`python script/checks/seam_check.py` 退出码 0。症状＝**前序残留的黑幕一路盖住目标首行**（姊妹作实测形态；本作当前为空集，机制见 [restoration-route.md](restoration-route.md) §4.2）
 - [ ] **删格演出摘净**：被删行的演出前缀区（语音 `2e`+`28`、显示 `33`/`34`、BGM `1e`、图层定位 `46`、特效）随该行一并摘除（`tool/writer.drop_units()` 的 `KEEP_OPS` 之外全删）；状态写入／跳转／成就调用逐字节原位
-- [ ] **无对白语音连播 = 0**：产物里不得出现「同一格携带多条**残留**语音触发」（名字属被删格）的段——`script/verify_sync.py` 的 `R.residue_voice_burst` ＝ 0 且 `R.residue_voice` ＝ 0。合唱行（原版自身一格多触发）不算
+- [ ] **无对白语音连播 = 0**：产物里不得出现「同一格携带多条**残留**语音触发」（名字属被删格）的段——（本作 `verify_sync.py` 三元组断言**尚未移植**，见文末「待完善」；接入前按判据人工核对）合唱行（原版自身一格多触发）不算
 - [ ] **残留显示点 = 0**：`R.residue_cg`／`R.residue_sprite`／`R.residue_bgm` 全为 0，`B9-drop-residue`／`B8-picture`／`B8-bgm`／`B4`/`B6`/`B7-*-residue` 无 HARD。**只有顶包名（判定表 `class=reuse`）需要逐点核对**，且核对的作用域＝**还原后仍保留的 Steam 格**；每个需改写的格都有对应的**调用点级**改写结论或人工定案
 - [ ] **1:1 块的内容面存疑对被处理**：`resource/carrier_map.json` 里带 `content_suspect` 的对（两侧语音号都存在且不同 ⇒ 非同一行）**必须走还原**（drop/rebind，原版行进产物），**不得**用民汉覆盖（`text_override`）消化——民汉覆盖只挂在 verified 保留格（`action=keep` + `text_override=true`）上，对 content_suspect 对无效（计划器 `build_host_plan` 对「保留格 + text_override 但槽在 content_suspect」直接断言失败）；既未还原又未合法覆盖 ⇒ 计划器**中止写盘**。复算：`script/build/build_carrier_map.py`、`script/build/build_restore_plan.py`
 - [ ] **注入块的槽位终态**：随行注入的原版演出不得让同一立绘族同时占两个槽（换槽前先清**注入来源**占的槽）；Steam 骨架自有的绑槽次序与原生同族双槽未被改动
@@ -74,7 +73,7 @@
 - [ ] 第 8 个按钮图形：掩膜核心内**逐字节 = 来源按钮对应字位的整数平移**、掩膜外**逐字节 = 官中目标按钮**（`tool/agsbutton.verify` 第 4 条）⇒ 底板颜色一致、背景与字体分界清晰，无重采样噪点
 - [ ] 第 8 个按钮 PNG 的**辅助块与官中目标一致**（`gAMA/cHRM/bKGD/pHYs/tEXt`；`verify` 第 5 条）——尤其 `bKGD=(255,255,255)`，否则不支持 alpha 的查看器会把半透明底板合成到黑底，近透明像素看上去是黑点
 - [ ] base（英/默认）UI：`SysGraphic.arc` 的 `SYS_Story.pna` 记录 19/20 = **原版日文**入口图形，且与原版对应记录（7/8）**逐字节一致**（`check_route_entry.py::check_base_pna`）；其余 43 层与 backup 相同、记录数/画布不变（英文模式下按钮可见、可点）
-- [ ] **角色高亮（Cast）**：`SYS_Story` / `SYS_C_Story` 记录 **29** = 原版 `SYS_Story.pna` 记录 **23**（AGS 那张 Cast 图）**逐字节一致**；`StorySelCursor` 有 `id==102 → sublayer 29` 分支（`check_cast_lua` 断言 `id!=102` 落到块尾、块尾落到 hide-31..39 的 FORPREP）；两处 hide 循环上界为 **29**、不再有 28
+- [ ] **角色高亮（Cast）**：`SYS_Story` / `SYS_C_Story` 记录 **29** = 原版 `SYS_Story.pna` 记录 **23**（AGS 那张 Cast 图）**逐字节一致**；`StorySelCursor` 有 `id==102 → sublayer 29` 分支（`check_cast_lua` 断言 `id!=102` 落到块尾、块尾跳到 hide-31..39 的**三条 `LOADK` 之首**（不是 `FORPREP`——数值 FOR 的 init/limit/step 在 `FORPREP` 之前，跳到 `FORPREP` 会报 `'for' limit must be a number`）；并断言 `initSubLayer` 覆盖新层 29）；两处 hide 循环上界为 **29**、不再有 28
 - [ ] `mainmenu.ws2` 的 `var[98]==102 → AGS_001` 分派未被本步骤改动（反混淆后能搜到 `AGS_001`）
 - [ ] 朱莉线保护：`asset/` 未含 `Rio1.arc` / `Chip10.arc` / `zh-CN/Rio1.arc`
 - [ ] **实机**：剧情选择界面出现 8 个按钮（第 8 个文案「姬城姐妹的日常」在左下末端、字体/颜色/旋转/字距与其余一致）；8 个按钮均可点；**第 8 个按钮有与原生一致的滑入动画**；**悬停第 8 个入口时高亮姬城姐妹那张 Cast 图、切到其它入口时它正确消失**（中英两种 UI 都要看）；背景预览动画正常
@@ -98,16 +97,16 @@
 > 本节只管**文本差分**：形态（改写／整段删+新写／压缩概述／格数 > 行数）与处置（改绑／删／keep 加演）见 [restoration-targets.md](restoration-targets.md)「判定标准」。**画面维度的差分（改画／顶包／重编码噪声）另有判据**，见「资源配对正确性」与 [resource-naming.md](resource-naming.md) §1–§3；**两个维度互不推定**——文本逐行对位一致不代表画面没被动过，画面覆盖落地也不代表文本对齐正确。
 
 - [x] **保留行的事件 CG 显示点缺口**：Steam 把原版**事件 CG** 显示点换成背景时，两侧**异名** ⇒ `censor_map`（只管同名冲突）与两条文本机检都看不见。已入库 `resource/cg_site_rewrites.json`（13 条）并由 `script/build/build_restore_plan.py` 消费（按 `rebind` 同形：drop 保留槽 + 插回原版行，随行带入 `0x33` 显示指令，成员并入 `resources.copy`）；13/13 产物已引用该 CG。**机检**：`python script/checks/cg_seq_check.py`——两侧 CG 显示**序列**（按名按序）逐项对比，同时把每段按 **CG 系列键**（`<角色>_<场景>`）分类：同系列 ⇒ 版本差异（号位/差分/位移，良性）；**异系列/类别级** ⇒ 缺陷候选。
-- 另有 1 处**结构性**缺口（不属 CG 表）：`AGE_007` `s421` 是替代戏 `s379–s424`（已判「同拍去 H 版 ⇒ 全 drop」）里的**存活格**（原台账因承载图假锚 `o425↔s421` 把它当「接回点」保留），自带 `AGE_10_001S`；**补 drop** 后 CG 序列与原版一致。见 [lessons-learned.md](lessons-learned.md) 「同名冲突表管不到「异名改动」」条
+- 另有 1 处**结构性**缺口（不属 CG 表）：`AGE_007` `s421` 是替代戏 `s379–s424`（已判「同拍去 H 版 ⇒ 全 drop」）里的**存活格**（原台账因承载图假锚 `o425↔s421` 把它当「接回点」保留），自带 `AGE_10_001S`；**补 drop** 后 CG 序列与原版一致。见 [resource-naming.md](resource-naming.md) §2「CG 与其他素材的权威划分」
 - [ ] **逐场未承载行 = 0**：还原范围内**每一行原版文本都能在某一格读到**。口径**按宿主脚本逐场聚合**（一个脚本被多处切片，单点覆盖与全局平均都无意义）。⚠️ 这是**必要条件、不是充分条件**：该闸只看原版行有没有格承载，**看不见顶替它的那段替代文本还在不在屏上**（见下条）
 - [ ] **零双写：差分必须「覆盖」回去，禁止「追加」**：Steam 删改一段原版时往往**不留空**，而是**写一段摘要／替代文本占住那些格子**。这类站点必须**先把替代文本从格子里删掉、再落原版**（判读台账 `cells` 的 `drop` + `rebind`），**不得**在别处插一份原版而把替代段留在屏上——那会让玩家把同一件事读两遍（一遍精简且无必要、一遍详细），属**严重困扰**级缺陷。**例外（seam 桥接行）**：该格与还原的原版行**不是同一拍**（拿掉它前后原版行仍能直接对话）时，走「`insert` 补回原版行 + 保留该格」，并逐格登记——收口判据见 [restoration-targets.md](restoration-targets.md)「块类判别」
 - [ ] **上两条必须同时成立**：只查「未承载行 = 0」对差分是**结构性盲区**。差分候选可由机械扫描枚举——**P 型**＝替代段紧邻缺失段；**现状即双写**＝缺失段已被 `insert` 补回而替代段仍在。**枚举结果只给置信度**，每一处都要人工读原文裁定「是同一件事的摘要／改写」还是「Steam **独立成段的新写场景**」，后者**不还原版、不得删**（`drop` **不可批量套用**）
 - [ ] **机械形状只圈位置、不定案**：**不能用「语义对不上」判「Steam 新增」**（被改写／被压缩的格语义本来就对不上），要问「**这几格是不是在替掉缺口里的那几行**」；「该行语音号在原版全库查无」是**整段删**的硬证据与位置线索，**不构成**「该格属新增 ⇒ 保留」的结论
 - [ ] **两类扫描盲区单独核对**：① 缺口里**没有文字格**的**纯空缺口**不会被差分扫描报出；② **无 CG／无语音锚点的纯文本段**对锚点回查是结构性盲区（承载图的锚点全是 token：语音名／PNG 名／跳转目标／调用名），必须走未承载行的语义核查
 - [ ] **删格判据只认整行，子串＝半行**：判「这格能不能删」看它**承载**的是哪条原版行，但「不承载任何行」**不等于可删**——若它的正文恰是某条**仍被承载**的原版行的**真子串**（被切开的半行），删了句子会从半句开始或收尾。`equal` 整句才算重复、可删；只是子串 ⇒ **禁删**
-- [ ] **允许的缺口只有两类**：① 已登记的工作项（承载图 `ambiguous` 的中部缺口，逐段读定形态，见 [restoration-route.md](restoration-route.md) §7 V-5）；② 已人工裁定为 **keep（加演）** 并逐槽登记在判读台账的独立新写段
+- [ ] **允许的缺口只有两类**：① 已登记的工作项（承载图 `ambiguous` 的中部缺口，逐段读定形态，见 [restoration-targets.md](restoration-targets.md)「判定标准」）；② 已人工裁定为 **keep（加演）** 并逐槽登记在判读台账的独立新写段
 - [ ] **承载图 × 台账只读对账**：`python script/checks/check_carrier_ledger.py` 退出码 0——A 覆盖对账无 ALARM（台账条目区间能被承载图块拼出）、B 已知假锚/拆行无 UNFIXED（`resource/carrier_quirks.json` 的每条 `ledger_rule` 均已落地）。A 的 `span`（台账区间跨相邻多块的并集，覆盖一致）与另一种「区间须与承载图块**逐字相等**」的口径是同一现象的两种口径，**都不是缺口**；`--content-scan` 输出的是人工待读候选（机器只能再发现的信号），不作为闸
-- [ ] **1:1 块逐对过内容面核对**：承载图按 token 形状配对，**行数相等 + 锚点对齐不排除整段换写**（见 [lessons-learned.md](lessons-learned.md) 「token 形状相同 ≠ 内容相同」条、「「某类残留无害」的结论必须写下它依赖的前提」条）。⇒ 每个 1:1 对须核两个维度：**两侧语音号归属**（不同即候选）与 **Steam 侧文本形状**（拉丁改写行＝该行被 Steam 重写）；命中且计划按 `carried-1to1` 承载（原版行从未进产物）⇒ 判**还原缺口**，交判读定形态，不得由校验器直接改处置。核对输出必须**逐对带两侧原文**供人工目视核对，只给号位读数不被采信。本条是「逐场未承载行 = 0」那条必要条件对面的补口——该闸看不见顶替段还在不在屏上。**`anchor` 块的文本面抽查**：`anchor` 默认 1:1 承载、且只有带 `content_suspect` 者进判读面 ⇒ 以下四类会静默未承载／零双写：① 两侧**语音号相同或缺失**但内容异；② 承载格藏在 `ambiguous` 段内、未登记 `bind_orig_row`；③ 落在还原区内的默认 keep 逐槽未登记；④ 区间边界漏行（原版行夹在两段插入之间）。抽查口径＝逐对读两侧原文（不靠语音号），无官中者回原脚本上下文并排；抽查与修复见 [restoration-targets.md](restoration-targets.md)
+- [ ] **1:1 块逐对过内容面核对**：承载图按 token 形状配对，**行数相等 + 锚点对齐不排除整段换写**（见 [resource-naming.md](resource-naming.md) §2「对齐证据要先核实」与 §判定红线）。⇒ 每个 1:1 对须核两个维度：**两侧语音号归属**（不同即候选）与 **Steam 侧文本形状**（拉丁改写行＝该行被 Steam 重写）；命中且计划按 `carried-1to1` 承载（原版行从未进产物）⇒ 判**还原缺口**，交判读定形态，不得由校验器直接改处置。核对输出必须**逐对带两侧原文**供人工目视核对，只给号位读数不被采信。本条是「逐场未承载行 = 0」那条必要条件对面的补口——该闸看不见顶替段还在不在屏上。**`anchor` 块的文本面抽查**：`anchor` 默认 1:1 承载、且只有带 `content_suspect` 者进判读面 ⇒ 以下四类会静默未承载／零双写：① 两侧**语音号相同或缺失**但内容异；② 承载格藏在 `ambiguous` 段内、未登记 `bind_orig_row`；③ 落在还原区内的默认 keep 逐槽未登记；④ 区间边界漏行（原版行夹在两段插入之间）。抽查口径＝逐对读两侧原文（不靠语音号），无官中者回原脚本上下文并排；抽查与修复见 [restoration-targets.md](restoration-targets.md)
 
 ## 资源配对正确性
 
@@ -122,7 +121,7 @@
 - [ ] 涉及 PNA 图层替换的操作，已确认记录号对应关系没有因为记录表变化而错位；**同名 `.pna` 整名覆盖前已确认两侧记录数与层序等价**，不等价者**不得覆盖**，改走 `resource/pna_id_map.json` 的记录号映射 + 层内修复（没有改名隔离这条退路，见 [resource-naming.md](resource-naming.md) §3、[pna-resources.md](pna-resources.md)「同名 PNA 的跨版本记录表差异与处置」）
 - [ ] **PNA 记录号/层内修复（`script/checks/pna_id_check.py`）**：产物所有 `0x39` 记录号 < 产物 PNA 记录数；原版来源块的号已按 `pna_id_map.map` 换算；`repair` 记录子图/box == 原版、非 repair 记录 == Steam 基线；产物引用到「改画记录」时必须已修复或成员已登记 `perf_waivers`；`repair` 不得与 `waive` 重叠。**层内修复的硬约束**：被换图不得出现在 Steam 新增段/未还原段复用的记录上（生产者按 `0x39` 引用分类核对）
 - [ ] **已复核不纠正的差异逐条登记**：槽级/成员级/全局豁免落在 `resource/perf_waivers.json`，每条带类别与依据；评审闸按表跳过，不得靠"口头已知"消化
-- [ ] **演出同步（保留槽演出：删多余 / 换回原版行）逐条落地**：判定表 `resource/perf_sync_map.json` 的 `action=drop`／`replace` 子集逐条进入 `plan.perf_sync` 并由写盘器处理（**名单条数＝落地条数**，`script/final_verification.py` 第 4b 项；**补块数＝期望补块数**由计划器断言）；`replace` 补块照抄**原版资源名** ⇒ 对应原版素材必须已补入产物归档（第 4 项「资源引用全部可解析」覆盖）。`replace` 的写入契约＝**整段演出替换**（宿主侧该槽前缀区的演出指令全删、只留状态写入/流程/成就与引擎调用/名字框；原版行区间**按原顺序**整段搬入并占被删指令原位）——顺序本身是演出的一部分，只换显示块会把宿主残留的拖拽/特效作用在空通道上（见 [restoration-route.md](restoration-route.md) §5.1、[lessons-learned.md](lessons-learned.md) 「只换显示块」…条）；`replace` 原版区间引用的素材同样必须落在交付面（`script/checks/restore_asset_coverage.py` 已覆盖该扫描面）。闸 `script/checks/perf_sync_check.py` 在**内容层被还原动过的宿主**上逐槽对账**「通道→图名」**（判据见 [restoration-route.md](restoration-route.md) §6 V-10）——产物显示了原版**全脚本都不出现**的图（Steam 新增素材）或名单未落地 ⇒ HARD 必须为 0（`ev`/CG 不计 HARD，交 `cg_seq_check.py`）；「原版在屏有、产物没有」／残留（`missing`／stale）⇒ REVIEW（逐条带根槽）。**残余必须逐条归因**：`ev`（CG）／已定案的声明内偏差（`no_counterpart`／`false_anchor`，记在 `resource/align_fixes.json`／`carrier_quirks.json`）／仍未定案（须列出）
+- [ ] **演出同步（保留槽演出：删多余 / 换回原版行）逐条落地**：判定表 `resource/perf_sync_map.json` 的 `action=drop`／`replace` 子集逐条进入 `plan.perf_sync` 并由写盘器处理（**名单条数＝落地条数**，`script/final_verification.py` 第 4b 项；**补块数＝期望补块数**由计划器断言）；`replace` 补块照抄**原版资源名** ⇒ 对应原版素材必须已补入产物归档（第 4 项「资源引用全部可解析」覆盖）。`replace` 的写入契约＝**整段演出替换**（宿主侧该槽前缀区的演出指令全删、只留状态写入/流程/成就与引擎调用/名字框；原版行区间**按原顺序**整段搬入并占被删指令原位）——顺序本身是演出的一部分，只换显示块会把宿主残留的拖拽/特效作用在空通道上（见 [restoration-route.md](restoration-route.md) §5.1）；`replace` 原版区间引用的素材同样必须落在交付面（`script/checks/restore_asset_coverage.py` 已覆盖该扫描面）。闸 `script/checks/perf_sync_check.py` 在**内容层被还原动过的宿主**上逐槽对账**「通道→图名」**（判据见 [restoration-route.md](restoration-route.md) §5）——产物显示了原版**全脚本都不出现**的图（Steam 新增素材）或名单未落地 ⇒ HARD 必须为 0（`ev`/CG 不计 HARD，交 `cg_seq_check.py`）；「原版在屏有、产物没有」／残留（`missing`／stale）⇒ REVIEW（逐条带根槽）。**残余必须逐条归因**：`ev`（CG）／已定案的声明内偏差（`no_counterpart`／`false_anchor`，记在 `resource/align_fixes.json`／`carrier_quirks.json`）／仍未定案（须列出）
 
 ## 改动面收敛
 
@@ -145,15 +144,15 @@
 - [ ] **变体共存实机项 · 天音组**（`BEF_003` var1965 + `BEF_004` var1967，两个独立选择）：`BEF_003` 选「止于一个吻」⇒ 教室领带吻（`VAMA0003-0012`）；`BEF_004` 选「继续安慰」⇒ Steam 44 格安慰·烤肉收尾（`VAMA0014+`）；混搭（教室吻 + 房间 H）应自然成立
 - [ ] **变体共存实机项 · 佳奈子咨询组**（`KAN_2001` var1966，整脚本演绎）：S#13 后选项可交互；选「绕弯子问」⇒ 整脚本走 Steam 原生（含恋爱咨询绕圈版、睡相调侃、384 格；`VKAN0017-0029`/`VYOR0001-0017` 新配音）；选「问清楚」⇒ 原版直球版（含 O#256 只出现一次，不得重复）
 - [ ] **route 类两分支各走一次（极性验证）**：`KAN_3001_2` 选「讨一个膝枕」⇒ `3001_3/4/5`、`3002_1`、`3002_2/3` 必须是 Steam 内容；选「接受她的心意」⇒ 必须是原版 H 内容。萤线同理：`HOT_002` 选「就这样，向萤索取」⇒ `HOT_003` 出现原版 H 闪回（`HOT_05_001B/012B` + 「萤的，衣服下面的……身体……肌肤……」）；选「只把彼此的心意确认清楚」⇒ Steam 内容（`HOT_04_001B` + 「回忆起拥抱时，萤纤细的身体……」）。两条分支台词与 CG 必须不同
-- [ ] **画廊解锁实机项**：① 选变体分支（`CSEV_17/18/29/14/28` 出现）后对应画廊条目点亮；② 选原版分支时对应变体条目**也**会点亮（还原替换时原位保留的 Steam 解锁对，属「画廊完整性优先」的既定口径，见 [restoration-scope.md](restoration-scope.md) §8）；③ 不存在「任选一支却点亮了全库未看过的 CG」——若出现，则判定为跨分支重放残留
+- [ ] **画廊解锁实机项**：① 选变体分支（`CSEV_17/18/29/14/28` 出现）后对应画廊条目点亮；② 选原版分支时对应变体条目**也**会点亮（还原替换时原位保留的 Steam 解锁对，属「画廊完整性优先」的既定口径，见 [restoration-targets.md](restoration-targets.md)「变体共存」）；③ 不存在「任选一支却点亮了全库未看过的 CG」——若出现，则判定为跨分支重放残留
 - [ ] **安装器交互形态**：第一步选安装器界面语言（回车默认中文，`--ui-lang=zh|en` 可跳过），选定后全流程**只输出该语言**（不再中英并排）；阶段之间清屏换页（`stage()`：分隔线 + 标题），非终端/重定向时**不输出 ANSI 转义码**、只补空行；安装器**不写注册表、不改游戏默认语言**（`zh-CN/` 语言包按 `METADATA.json` 与其它交付条目一样落盘，见 [restoration-route.md](restoration-route.md) §4.1）
 
 ## 待完善
 
 - **BEF_005 纯删行已补回（原版 O#1117）**：Steam 把「またエロサイトを見ていないかどうか。」整行删去，缺口两侧行数恰好相等（Steam 又把 O#1119 拆成两格）⇒ 差分扫描看不见。已在产物 `P#1119` 插入该行（日文正文 + 中文 `lng` 条目），产物 1157 槽 == `lng` 1157 条。
   **演出一致性口径（关键）**：该行在原版**自身不带任何演出**，而其后紧跟的 `0x64 + 0x33 st01=FDSDEV09_05S` 显示块属它的**后缀**（前缀模型：`0x14` 之后的指令归下一行）⇒ 插入点必须选在**下一个 `0x14` 之前**，让整段后缀演出留在原处；否则显示点会错挂到新行上（已踩：`perf_consistency_check` 报 `BEF_005 槽 1118 CG 缺 FDSDEV09_05S`）。落地脚本 `tmp/bef005_insert.py`（一次性），产出登记 `resource/slot_sources.json` 的 `["orig", 1117]`。
-- **实机场景清单**：见 [restoration-route.md](restoration-route.md) §5 第 7 项（A-1 的 5 个整脚本入口、A-2 插入点前后、后日谈入口链路 `mainmenu` → `start.ws2` → `flag 126` 路由）。
+- **实机场景清单**：`AGS_001` 整脚本入口（第 8 个按钮）、14 个 L2 宿主的每个插入点前后、8 处变体选项各自两支（细目见本节「实机测试」各条）。
 - **文本还原的机检进度**：姊妹作 `verify_sync.py` 路 A 有**1:1 块的内容面核对**（两侧语音号归属 ＋ 文本形状，命中 `carried-1to1` 即 HARD）；**本作尚未移植**，当前按判据人工核对；仍**没有机检**的是「逐场未承载行 = 0」与「零双写」两条，接入前只能按判据人工逐场核对。注意现有表自洽闸（格数自洽／覆盖无空档／行序单调）**查不出「两侧行数相同的改写」**——Steam 的替代段与原版行可以格数＝行数完全守恒，此类站点只能靠「读原文判形态」发现。**「零双写」的机检候选枚举应加一条**：`steam_only`／`ambiguous` 的 keep 块**若前指已被删／已改绑的槽**（文本面点名引用，或把被删格建立的状态当既成事实）即报警，交人工读（成因见 [restoration-targets.md](restoration-targets.md)）；`anchor` 的文本面抽查见上条。
 - **删格残留的摘除出口尚未进写盘器**：产物上的**无对白语音连播**、以及残留指令引用 Steam 自有号段（`*_6xxx` 语音／`ST_*` 立绘／自有 BGM 选择）造成的**画面／音乐回退**，姊妹作 `verify_sync.py` 能逐条定位并归因（本作尚未移植）；写盘侧仍缺对应的**按名定点摘除／调用点改写**动作，属待授权工序（扩删除集与改写点都不在写盘器现有出口里）。
-- **画面还原的机检位置**：判定表 `resource/censor_map.json` 的 `action=overwrite` 子集已由 `script/build/build_patch.py` 落地——写盘器在 Steam 同名成员上**原位换内容**（成员名与归档表位置不变），并以「**覆盖名单条数＝实际替换次数**」逐名对齐（缺一名即中止）；顶包存活格调点按 `restore_plan.reuse_rewrites` 的偏移做**等长 NUL 定界替换并回读校验**。（姊妹作 `verify_sync.py` 路 D 未适配本作；本作由 `final_verification.py` 第 5/5b/5c 项逐名回读产物字节 = 原版成员字节/层内修复记录，并核对改名表不含判定表成员——改名路线已停用、`plan.names` 恒为空。）⇒ 这几条现在是**构建期断言 + 校验器断言**，其中「覆盖名单条数＝实际替换次数」与「名单外成员不得被替换」已接入 `script/final_verification.py` 的第 5/5b 项；交付／安装侧的「同名成员换内容」由 `merge` 的 `modified` 成员类型覆盖，不需新增（见 [restoration-route.md](restoration-route.md) §6 V-8）。
+- **画面还原的机检位置**：判定表 `resource/censor_map.json` 的 `action=overwrite` 子集已由 `script/build/build_patch.py` 落地——写盘器在 Steam 同名成员上**原位换内容**（成员名与归档表位置不变），并以「**覆盖名单条数＝实际替换次数**」逐名对齐（缺一名即中止）；顶包存活格调点按 `restore_plan.reuse_rewrites` 的偏移做**等长 NUL 定界替换并回读校验**。（姊妹作 `verify_sync.py` 路 D 未适配本作；本作由 `final_verification.py` 第 5/5b/5c 项逐名回读产物字节 = 原版成员字节/层内修复记录，并核对改名表不含判定表成员——改名路线已停用、`plan.names` 恒为空。）⇒ 这几条现在是**构建期断言 + 校验器断言**，其中「覆盖名单条数＝实际替换次数」与「名单外成员不得被替换」已接入 `script/final_verification.py` 的第 5/5b 项；交付／安装侧的「同名成员换内容」由 `merge` 的 `modified` 成员类型覆盖，不需新增（见 [restoration-route.md](restoration-route.md) §4 S6）。
 - **安装器在真实玩家目录的交付回归**：机检覆盖到 `payload/` 的重放校验（`script/generate_payload.py` 按安装器同一口径重算并与 `asset/` 逐字节比对），未在一份真实 Steam 装机上跑过整档覆盖／资源级合并／裸文件三类交付与失败恢复路径。

@@ -61,7 +61,7 @@ def replay_exit_triads(ins):
     头部整簇删掉了（14 个宿主脚本全为 0 处 `01(127)`），所以只搬出口、不搬入口时那三条就是
     孤儿：`flag[127]=1` 且 `var[110]==k`（= 上次回想重播的正是一个吃 k 的脚本）时，**正常播放**
     也会在场景末尾 `NextFile EVRET` → 回主菜单，把它后面的场景整段吃掉。
-    定案见 doc/route-mechanics.md「回想：入口/出口必须成对」、resource/replay_guards.json。
+    定案见 doc/restoration-route.md §8.5、resource/replay_guards.json。
     """
     out = []
     for j in range(len(ins) - 2):

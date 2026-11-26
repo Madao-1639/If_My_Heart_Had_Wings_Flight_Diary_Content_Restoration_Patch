@@ -1,7 +1,7 @@
 # PNA 图层资源与命名规则
 
-> ⚠️ **本文自姊妹作项目迁移；PNA 容器格式、子层号、同名 PNA 跨版本处置已按本作实测重写，命名规则/号段等段仍含姊妹作结论。** 引用前先核对本作事实。
-> 迁移状态见 [README.md](README.md)「文档清单与来源」。
+> 本文写 **PNA 图层容器**：格式、子层号不变量、改画层可见性、同名 PNA 跨版本记录表差异与处置、立绘/CG 命名规则。
+> 同名的「该处置成什么动作」属 [resource-naming.md](resource-naming.md)（唯一权威）；引擎侧 `layer_id` 越界见 [engine-mechanics.md](engine-mechanics.md)。
 
 
 ## 状态图例
@@ -33,7 +33,7 @@ Lua 侧 `initSubLayer` / `setSubLayerVisible` / `MenuButtonSet` 引用的 **subl
 - 背景/立绘/图框层用 22..28 / 31..39 / 41..43，对应同名记录；
 - 子层号**不是**记录里存的 `layer_id` 字段（真实图层的 `layer_id = count−1−index`）。
 
-⇒ 结论：**要新增一个图层，优先把哨兵/空层改成真实图层，而不是插入记录** —— 插入会平移其后全部子层号，逼着同步改宿主 Lua 里的所有字面量与另一语言同名 PNA；改哨兵/空层则记录数不变、子层号不变。本作姬城线按钮即走这条路（`SYS_C_Story.pna` 记录 19/20，见 [route-mechanics.md](route-mechanics.md) §3.6）。
+⇒ 结论：**要新增一个图层，优先把哨兵/空层改成真实图层，而不是插入记录** —— 插入会平移其后全部子层号，逼着同步改宿主 Lua 里的所有字面量与另一语言同名 PNA；改哨兵/空层则记录数不变、子层号不变。本作姬城线按钮即走这条路（`SYS_C_Story.pna` 记录 19/20，见 [restoration-route.md](restoration-route.md) §8.3）。
 
 > 待确认：`u0=1/2` 哨兵的“组边界”语义未从引擎代码定案；本作靠“PNA 里本就存在无哨兵的组（记录 `0..3`、`41..44`）”判定“组末哨兵缺失安全”，需实机复核。
 
@@ -132,5 +132,5 @@ Lua 侧 `initSubLayer` / `setSubLayerVisible` / `MenuButtonSet` 引用的 **subl
 
 ## 待办
 
-- [ ] 新增号段首次使用前，按 [engine-mechanics.md](engine-mechanics.md) §资源槏位命名 的方法验证该槏位是否对命名有隐藏限制（命名规则见 [resource-naming.md](resource-naming.md)）
+- [ ] 新增号段首次使用前，按 [engine-mechanics.md](engine-mechanics.md) §资源槽位命名 的方法验证该槽位是否对命名有隐藏限制（命名规则见 [resource-naming.md](resource-naming.md)）
 - [ ] 若还原范围涉及新增脚本未直接引用过的资源变体，再单独核实该变体的具体含义（日常照搬脚本已指定的引用不需要）
