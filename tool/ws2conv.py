@@ -10,7 +10,7 @@
 
 格式差依据 = 两版 256 项格式表**全量差分**（2026-10-15，`resource/ws2_formats*.json`）：
 实质内容差恰 7 条，且**一律是「Steam 在原版基础上追加尾部字段」**；其余差异为 Steam
-独有新 opcode（原版脚本不会发出）。见 [doc/route-mechanics.md](../../doc/route-mechanics.md) §5.1。
+独有新 opcode（原版脚本不会发出）。见 [doc/file-formats.md](../../doc/file-formats.md)「两版操作数格式表与原版脚本转换」与 [doc/restoration-route.md](../../doc/restoration-route.md) §4.3。
 
 ⚠️ `0x01.a/b`、`0x02`、`0x06` 的目标值是**解码流内的绝对字节偏移**（实测：两版语料的非零
 目标 100% 落在指令起点）。值为 0 表示「无此目标」，必须跳过。`a != 0` 时优先于 `b`。

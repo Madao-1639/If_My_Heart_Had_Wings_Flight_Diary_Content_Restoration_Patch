@@ -144,7 +144,7 @@ def main(argv=None):
             missing.add((n[:-4], t))
     check('2 调用链（07/02 目标可达）', not missing, str(sorted(missing)[:6]))
 
-    # ── 2b 回想守卫/出口（入口/出口必须成对，见 doc/route-mechanics.md §1.5）──
+    # ── 2b 回想守卫/出口（入口/出口必须成对，见 doc/restoration-route.md §8.5）──
     # 原版头部回想分派在 Steam 侧已删 ⇒ 只搬出口就是孤儿（flag127=1 且 var110=k 时正常播放
     # 也会在场景末尾 NextFile EVRET 回主菜单）。判据：任何宿主不得比 Steam 基线多出 EVRET；
     # 逐脚本 action 由 resource/replay_guards.json 声明。

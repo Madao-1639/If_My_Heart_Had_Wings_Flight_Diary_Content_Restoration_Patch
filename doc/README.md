@@ -1,9 +1,8 @@
 # 文档索引
 
-本目录是《在这苍穹展翅 - 飞行日志 -》（If My Heart Had Wings -Flight Diary-）内容恢复补丁的文档体系。
+本目录是《在这苍穹展翅 - 飞行日志 -》（If My Heart Had Wings -Flight Diary-）内容恢复补丁的文档体系。文档名与姊妹作项目《在这苍穹展翅》的 `doc/` 一一对应，便于按同一心智模型跨项目查阅。
 
-**基线**：Steam = `E:\SteamLibrary\steamapps\common\IF MY HEART HAD WINGS FLIGHT DIARY`（只读，补丁仓库内另存 `backup/`）；
-原版 = 原版发行版目录（**不在本仓库内**）。
+**基线**：Steam = 仓库内 `backup/`（`tool/paths.STEAM`，只读）；原版 = 原版发行版目录（`tool/paths.orig_dir()`，**不在本仓库内**）。
 
 状态图例：✅ 已确认 ／ ⚠️ 部分确认 ／ ❓ 未知
 
@@ -13,49 +12,45 @@
 
 | 目的 | 先读 |
 |---|---|
-| **了解要还原什么、范围如何分层** | [restoration-targets.md](restoration-targets.md) |
-| **还原范围定案（逐剧本逐区间动作）** | [restoration-scope.md](restoration-scope.md) |
+| **了解要还原什么、范围如何分层、逐剧本定案** | [restoration-targets.md](restoration-targets.md) |
 | 了解怎么还原、流水线与验收 | [restoration-route.md](restoration-route.md) |
-| **了解路线机制与「线路完备」可行性** | [route-mechanics.md](route-mechanics.md) |
-| **L6 入口的规格 / 素材 / 命令** | [route-mechanics.md](route-mechanics.md) §0.1、[../resource/README.md](../resource/README.md) |
 | 引擎层面通识（可跨作复用） | [engine-mechanics.md](engine-mechanics.md)、[file-formats.md](file-formats.md) |
+| 同名素材冲突与命名 | [resource-naming.md](resource-naming.md)、[pna-resources.md](pna-resources.md) |
+| 中文文本提取与语料 | [script-text-extraction.md](script-text-extraction.md) |
 | 验收 | [acceptance-criteria.md](acceptance-criteria.md) |
 | 踩坑记录 | [lessons-learned.md](lessons-learned.md) |
+| 逐行通读评审 | [sem-review-protocol.md](sem-review-protocol.md) |
+| 成就机制（背景资料） | [achievement-mechanics.md](achievement-mechanics.md) |
 
 ---
 
-## 文档清单与来源
+## 文档清单
 
-### A. 本作专属（本次新建/重写）
-
-| 文档 | 内容 |
+| 文档 | 写什么（不写什么） |
 |---|---|
-| [restoration-targets.md](restoration-targets.md) | 还原目标、**还原目标分层 L0–L6**、判定标准 |
-| [restoration-route.md](restoration-route.md) | 还原路线、差分标准、流水线、发布链 |
-| [route-mechanics.md](route-mechanics.md) | 路线入口机制、Steam 侧缺口、可行性判定、实现方案；**L6 已落地并实机通过**（§0.1 交付与复现、§3.5 按钮、§3.8 base 入口、§3.9 角色高亮） |
-| [restoration-scope.md](restoration-scope.md) | **还原范围定案**（134 差分区间形态判定、逐剧本动作、Steam 删减清单、中文交付路径） |
-| [acceptance-criteria.md](acceptance-criteria.md) | 验收标准（含成就触发点、lng 位置对应） |
-| [afterstory-mechanics.md](afterstory-mechanics.md) | 后日谈/回想机制（**待按本作重写**，见文首横幅） |
-| [pna-resources.md](pna-resources.md) | PNA 图层命名与层序、子层号=记录下标（**已按本作重标定**） |
-| [resource-naming.md](resource-naming.md) | 资源命名与号段规范、同名冲突处置（**待按本作重标定**） |
-| [script-text-extraction.md](script-text-extraction.md) | 脚本文本提取与译文匹配（**待按本作重标定**） |
+| [restoration-targets.md](restoration-targets.md) | 目标、范围分层 L0–L6、**判定标准（差分形态与采用口径）**、逐剧本还原范围、Steam 删减清单、变体共存定案、素材来源与对位基线、待决策。*不写*流水线与实现细节 |
+| [restoration-route.md](restoration-route.md) | 总体形状、硬纪律、流水线 S0–S6、安装器形态、跨脚本接缝、两版引擎差异与跨版本搬运、验收闸、演出写入契约、L6 入口实现依据、技术结论。*不写*范围判定 |
+| [engine-mechanics.md](engine-mechanics.md) | **引擎运行时行为**：槽位白名单、`layer_id`、`0x37` 清屏三形态、已读位图与尾表耦合、缺图行为、`.MOS`、成就触发契约、裸 `RIO/` 读取语义、`ArcFileName.lua` 路由、变量与 `0x01`、`0x0f` 引擎链路、`0x16` 副作用、动画组 `0x45`/`0x47`、跨引擎标志换算。*不写*本作改动面、素材版本差异 |
+| [file-formats.md](file-formats.md) | **静态格式与字节布局**：Arc、WS2（尾表、`0x0f`、选项规范、变体路由、操作码模式、两版格式表与转换）、NameTable、CG 四连与解锁组、Lua 5.3 字节码、`.MOS`、字符编码 |
+| [resource-naming.md](resource-naming.md) | 同名冲突的**分类判据与处置**（两问判据、五步比对、可见性）、9XX 命名隔离、整名覆盖连带规则、号段分配、红线。**唯一权威** |
+| [pna-resources.md](pna-resources.md) | PNA 容器格式、子层号 = 记录下标、改画层可见性、同名 PNA 记录表差异与记录号映射／层内修复、立绘与 CG 命名规则 |
+| [script-text-extraction.md](script-text-extraction.md) | 提取口径与行模型、民汉表性质、缺陷纠正流水线（对齐／两层改写／机械规则族／门禁）、官方与民间的用词裁决、遮字与注音口径 |
+| [acceptance-criteria.md](acceptance-criteria.md) | 本作机检基线与逐项验收清单（归档、调用链、成就、路线、文本、资源、改动面、实机） |
+| [sem-review-protocol.md](sem-review-protocol.md) | 全量逐行通读的评审判据、`cn` 字段硬约束、交付与机检 |
+| [achievement-mechanics.md](achievement-mechanics.md) | **背景资料**：`0xF0` handler、成就表由 Steam 构建、`idx` → 成就映射。工程依据见 engine-mechanics「成就触发点契约」 |
+| [lessons-learned.md](lessons-learned.md) | 只记**结论尚未被专题文档承载**的方法论红线与遗留项；已沉淀进专题文档的结论**不在此重复** |
 
-### B. 引擎通用（自姊妹作项目《在这苍穹展翅》迁移，可直接复用）
-
-| 文档 | 内容 | 迁移状态 |
-|---|---|---|
-| [engine-mechanics.md](engine-mechanics.md) | WS2 VM 结构、LAYER_ORDER、文本编码路径、语言包目录 | ✅ 通用；**本作 opcode 表需重读**（见 route-mechanics §3） |
-| [file-formats.md](file-formats.md) | Arc / WS2 / LNG / Lua 5.3 / NameTable / PTF 字体 | ✅ 通用；LNG 密钥本作 = **0x3E** |
-| [achievement-mechanics.md](achievement-mechanics.md) | Steam 成就机制与安全注入 | ✅ 通用；`CG_ACHIEVEMENT` 注入点模式需按本作核对 |
-| [lessons-learned.md](lessons-learned.md) | 问题记录（方法论红线） | ✅ 通用 |
-| [sem-review-protocol.md](sem-review-protocol.md) | 全量逐行通读评审判据 | ✅ 通用 |
-
-> **引擎层知识的上游**：`D:\My_Code\tmp\GamePatch\GalRevserse\GalRev`（按引擎组织的逆向知识库 + `galrev` Python 库 + 引擎级数据表）。本项目 `tool/` 中与引擎格式相关的部分应优先复用 `galrev`，只在需要本作标定值时在项目内提供参数。
+> **不在 doc/ 的内容**：
+> - **后日谈（After Story）**：本项目不做（`SL_*` 脚本、`P*` 归档资源域、sweet 按钮均不在范围，理由见 [restoration-targets.md](restoration-targets.md) §不做）。姊妹作做过 L4，机制文档在其仓库 `doc/afterstory-mechanics.md`；本作如需重开，须按 GalRev 与姊妹作**重新标定**，不得照抄偏移与 Lua 原型号。
+> - 过程证据（差分报告、逐轮实测读数、一次性脚本）：`tmp/`，不提交。
+> - 引擎层上游通识：`D:\My_Code\tmp\GamePatch\GalRevserse\GalRev`（`galrev` 库 + `docs/` 分卷 + `data/` 引擎级表）。本项目 `tool/` 中与引擎格式相关的部分优先复用它，只在需要本作标定值时在项目内提供参数。
 
 ---
 
 ## 文档写法约定
 
-只写**最新结论、工作范围、目标、标准/方针/原则、分层与工程约定**；**不写过程叙述**（逐轮进展、发现经过、实测方法与分歧裁决过程）。过程证据与逐轮记录一律放 `tmp/`（草稿区，不提交）。唯一例外是 [lessons-learned.md](lessons-learned.md)——它就是"问题记录"的指定位置。
+只写**最新结论、工作范围、目标、标准/方针/原则、分层与工程约定**；**不写过程叙述**（逐轮进展、发现经过、实测方法与分歧裁决过程）。过程证据一律放 `tmp/`（草稿区，不提交）。唯一例外是 [lessons-learned.md](lessons-learned.md)——它是「问题记录」的指定位置，且**只收录结论尚未落进专题文档的条目**。
 
-**方针改动必须三处同步**：产出端脚本、入库表（`resource/*.json`）、消费端脚本一起改；只改一两处的缺口是静默的，唯一能拦住的是端到端断言。同源教训见 [lessons-learned.md](lessons-learned.md)。
+**方针改动必须三处同步**：产出端脚本、入库表（`resource/*.json`）、消费端脚本一起改；只改一两处的缺口是静默的，唯一能拦住的是**端到端断言**。
+
+**闸门要能验内容**：凡「产物要被玩家读到」的字段，闸门必须落在**内容面**（逐条非空、不含纯数字占位、无假名残留），条数/长度这类结构量对「内容被整体替换成占位符」结构性沉默。

@@ -1,7 +1,7 @@
 # 成就系统完整机制（背景文档）
 
-> ⚠️ **本文自姊妹作项目《在这苍穹展翅》内容恢复补丁迁移，属引擎通用知识，可直接复用；其中出现的本作专属标定值（脚本名、资源名、路线前缀、偏移、常量）必须按本作重新标定。**
-> 迁移状态见 [README.md](README.md)「文档清单与来源」。引擎层最新结论以 GalRev（`D:\My_Code\tmp\GamePatch\GalRevserse\GalRev\docs`）为准。
+> **文档边界**：本文写**成就机制的背景全貌**（脚本层形态、引擎 handler、表如何由 Steam 构建、`idx` 映射）。**工程依据**（保留纪律、校验方法）在 [engine-mechanics.md](engine-mechanics.md)「成就触发点契约」，**字节形态与解锁组处置**在 [file-formats.md](file-formats.md)「CG 显示、解锁组与成就钩子」。
+> 引擎层通识上游：GalRev `docs/engines/advhd/`。
 
 
 > **定位：本文档是背景资料，不是工程依据。**
@@ -94,9 +94,11 @@ for i in 0..count-1:
 
 ⇒ **`F0 <idx>` 的 idx = Steam 成就枚举序的 0 基序号**。成就名与显示名**既不在 exe、也不在脚本**（脱壳后 exe 内 `ACHIEVEMENT` 相关字符串仅 3 条：Lua 事件名 + 2 个 RTTI），全部来自 Steam。
 
-## 四、完整映射（0 基 `idx` → 成就）✅ 已逐点核对
+## 四、完整映射（0 基 `idx` → 成就）
 
-成就清单取自 Steam 客户端 schema 缓存 `…/appcache/stats/UserGameStatsSchema_326480.bin`（appid **326480**，共 **20 项**，`IMH_ACHIEVEMENT_01..20`，**文件顺序即枚举顺序**）⇒ **`F0 i` → `IMH_ACHIEVEMENT_(i+1)`**。
+成就清单取自 Steam 客户端 schema 缓存（`…/appcache/stats/UserGameStatsSchema_<appid>.bin`，**文件顺序即枚举顺序**）⇒ **`F0 i` → 第 (i+1) 项**。本作 **20 项**（`idx` 实测取值域 0–19）。
+
+⚠️ **下表的「触发位置」一列是姊妹作《在这苍穹展翅》的实测结果，仅作形态参照**：本作的脚本名全不相同（本作 `backup/Rio.arc` 的 111 个 `.ws2` 只有 `AFT_`/`BEF_`/`HOT_`/`HUS_`/`KAN_`/`NOV_`/`REPLAY_`/系统脚本这些前缀，没有 `ASA_`/`YOR_`/`CO1_`/`AGE_`）。本作的 `idx` → 脚本分布见本节末。
 
 | `F0 idx` | API 名 | 显示名 | 触发位置 |
 |---|---|---|---|
@@ -121,6 +123,26 @@ for i in 0..count-1:
 | 18 | `_19` | Glide（80%） | `CG_Achievement`（`>= 220`） |
 | 19 | `_20` | Morning Glory（100%） | `CG_Achievement`（`>= 274`） |
 
+**本作实测（`backup/Rio.arc`，33 处 / 15 脚本）**
+
+| `F0 idx` | 出现脚本（本作） |
+|---|---|
+| 0 | `AFT_001_E`、`BEF_001_E`、`HOT_001_E`、`HUS_001_E`、`KAN_1001_E`、`NOV_001_E`（各线首指令） |
+| 1 | `AFT_001_E`、`BEF_001_E` |
+| 2 | `HOT_001_E`、`KAN_1001_E` |
+| 3 | `AFT_008_4_E`、`BEF_005_E`、`HOT_005_E`、`KAN_3004_2_E` |
+| 6 | `AFT_009_E`、`BEF_006_E`、`HOT_005_E`、`HUS_001_E`、`KAN_4001_E`、`NOV_001_E` |
+| 7 | `AFT_009_E` |
+| 8 | `BEF_006_E` |
+| 9 | `HOT_005_E` |
+| 10 | `KAN_4001_E` |
+| 11 | `HUS_001_E` |
+| 12 | `NOV_001_E` |
+| 13 | `title.ws2`（全路线通关后） |
+| 14–19 | `CG_Achievement.ws2`（CG 收集度 6 档阈值） |
+
+> 4、5 两档在本作**无触发点**（姊妹作是 Movie II / Gallery），属 Steam 发行差异，不是缺失。
+
 脚本层的 `0xF0` 扫描可复现：`tool/ws2dis.py --arc <Rio.arc>`（本作 111/111 全部可线性解析）。
 
 ## 五、为什么还原不需要动它
@@ -136,4 +158,4 @@ for i in 0..count-1:
 | 实测触发点 | 33 处 `0xF0` / 15 脚本；723 处 `04 CG_ACHIEVEMENT` / 39 脚本（复扫：`tool/ws2dis.py --arc Rio.arc`） |
 | WS2 反汇编器 | `tool/ws2dis.py` + `tool/ws2fmt.txt` |
 | 引擎触发契约（工程依据） | [engine-mechanics.md](engine-mechanics.md) §成就触发点契约 |
-| 成就指令在文件格式中的位置 | [file-formats.md](file-formats.md) §成就注入机制 |
+| 成就指令在文件格式中的位置 | [file-formats.md](file-formats.md) §CG 显示、解锁组与成就钩子 |

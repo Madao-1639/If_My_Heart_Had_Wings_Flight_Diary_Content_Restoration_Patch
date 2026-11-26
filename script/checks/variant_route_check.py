@@ -435,7 +435,7 @@ def check_gallery(sc, sp, dec_p, dec_s, fails):
 
     分支是玩家的选择，**解锁点归属各自分支**：选原版分支的玩家没看过 Steam 分支的 CG，
     就不该点亮它（反之亦然）。所以判据不是「两路径都可达」（那是把两条互斥剧情当成同一
-    条链），而是「各自路径上都说得通」—— 详见 `doc/restoration-scope.md` §8。
+    条链），而是「各自路径上都说得通」—— 详见 `doc/restoration-targets.md`「变体共存」。
     """
     zone = _layout(dec_p, sp)
     ins = ws2dis.disassemble(dec_p, formats=ws2dis.FORMATS)[0]
@@ -538,7 +538,7 @@ def main():
                 if not zh.strip():
                     fails.append('%s: 槽 %s:%s 缺中文' % (sc, kind, key))
 
-    # 5. 画廊解锁点（条件可达口径，见 doc/restoration-scope.md §8）：
+    # 5. 画廊解锁点（条件可达口径，见 doc/restoration-targets.md「变体共存」）：
     #    分支是玩家的选择——解锁点归属各自分支，不要求「两路径都可达」。
     #    ① Steam 站点不丢 ② 显示与其解锁对同区 ③ 不跨分支重放（凭空点亮没看过的 CG）
     tot = {}

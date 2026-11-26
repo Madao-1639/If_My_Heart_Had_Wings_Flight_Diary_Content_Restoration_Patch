@@ -1,5 +1,5 @@
 {
-  "note": "路线入口（L6）还原定案：姬城あげは线（AGS_001）的**入口 UI**。Steam 把该按钮从 Lua 按钮表移除并复用其槽位给朱莉线；本项目补回第 8 个按钮（图形 + Lua 表项 + PNA 图层），使 mainmenu.ws2 里本就保留的 var[98]==102 -> AGS_001 分支变成可点。定案说明见 doc/route-mechanics.md §3。",
+  "note": "路线入口（L6）还原定案：姬城あげは线（AGS_001）的**入口 UI**。Steam 把该按钮从 Lua 按钮表移除并复用其槽位给朱莉线；本项目补回第 8 个按钮（图形 + Lua 表项 + PNA 图层），使 mainmenu.ws2 里本就保留的 var[98]==102 -> AGS_001 分支变成可点。定案说明见 doc/restoration-route.md §8。",
   "story_menu": {
     "archive": "Script.arc",
     "lua_member": "LegacyGame.lua",

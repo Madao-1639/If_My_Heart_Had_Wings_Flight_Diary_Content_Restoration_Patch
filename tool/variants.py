@@ -20,7 +20,7 @@
 * **解锁点归属各自分支，不得跨分支重放**：画廊/成就的解锁对（`0b A 01 0b B 01`）与
   成就钩子（`04 CG_ACHIEVEMENT`）随各自分支体原样搬运——分支 A 只带产物（原版）侧的
   位点、分支 B 只带 Steam 行区间/脚本体自带的位点。选 A 的玩家没看过 B 的 CG，就不该
-  解锁它；**条件可达是正确语义**（见 `doc/restoration-scope.md` §8）。
+  解锁它；**条件可达是正确语义**（见 `doc/restoration-targets.md`「变体共存」）。
 * 新增文本槽：`('variant', key)`＝提示句/%P 等 0x14 行、`('vchoice', key)`＝0f 条目（表内 zh）；追加的 Steam 行 → `('steam', 旧槽号)`
   （官方 zh lng 直取）。
 * 收尾三件套：`ws2.repool_text_ids()`（0x14 id 与 0f strid 同计数器）→ `tail_counts`
