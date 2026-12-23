@@ -167,12 +167,17 @@
 
 **前置检验（no-op 跳过，`perfsync.site_noop`）**：`replace` 站点在改写前先过三条件——① 文本侧无需还原；② 该槽的**演出序列**已与来源原版行逐条相同（含顺序）；③ 演出引用的素材在交付面且是**原生**的（没被 Steam 改画而我们又没覆盖回原版）。三条全中 ⇒ 「本来就对」：**不改字节**，构建报告记 `noop=`；素材缺/被改画而其它条件满足时打 `! <脚本> 槽 <n> 不能判 no-op：<原因>`，照旧整段替换（不静默降级）。**判定结果不落表**（三表同源，再派生一张必然漂移）：产出端与闸各自用同一批函数现算。当前 53 条 `replace` 站点实测 **no-op = 0**，该检验是纯回归保护。
 
+**`drop` 按视觉批次清理（`tool/writer._perf_block_kill` + `tool/perfsync.visual_batches`）**：删指定通道的显示块时必须以完整 `0x64`…`0x65` 视觉批次为单位，跨越批内 `0x0b`、`04 CG_ACHIEVEMENT` 与 `0x66`；不可搬的解锁/成就位点（`0x0b`、`04 CG_ACHIEVEMENT`）原位保留并自然落到批外；若删掉目标显示后批内已无其他存活视觉指令（`33`/`34`/`35`/`37`），连批壳（`64`/`66`/`65`）及所有伴生（`39`/`04 LAYER_ORDER`/`09`/`46`/`3e`）一并清理，禁止遗留悬空 `0x65`/`0x66` 或孤儿定位/排序指令。
+
+**脚本级定向修补（`resource/script_bugfixes.json`）**：不属于 `perf_sync` 演出对账范畴的定向脚本修补（如官方 Steam 脚本高槽位不透明 CG 漏写 `0x37` 遮挡底层、变体分支汇合点首轮淡黑批补清残留立绘槽）独立入库，不混入 `perf_sync` 表；`script/build/build_patch.py` 在语音重指之后调用 `tool/ws2conv.insert_batch_clear()` 按唯一语义锚点在闭合 `0x64`…`0x65` 批内幂等插 `0x37 <通道>`、全脚本重定基（含 `0x0f` 内联跳转）并同步平移变体坐标，且明文尾表与 `0x14`/`0x0f` 计数不变。闸端由 `tool/ws2conv.verify_batch_clear()` 在 `script/final_verification.py`（9i）与 `script/checks/perf_sync_check.py` 双处断言；`script/checks/variant_route_check.py` 对 `applies_to_steam_body=true` 的条目先同步施加于 Steam 基线再逐指令等值校验。
+
 **插入边界状态规范化（两处对齐点）**：`tool/writer.rebuild_host` 在**插入块开头**（对齐「原版第 `r0-1` 行 `14` 落笔时」）与**`replace` 补块发完之后**按原版在屏状态对齐——逐通道发**清屏**（`37 <通道>`），只对「原版该点无图、产物在屏有图」的通道发（**只发「清」是刻意的**：清屏不向格子添加演出 token；需要补/换的情形必须能被闸看见，归入库表，不静默补）。在屏状态沿**已发出的整条产物流**跟踪（族级/通配清屏展开）。当前全库实测两处对齐共发 0 条清屏，属机制护栏。
 
-闸门（三道，均为 HARD）：
+闸门（均为 HARD）：
 
 - `script/checks/insert_boundary_check.py`：每个**插入块入口**与 **`replace` 站点入口**的在屏状态必须与原版对应点一致（帧身份归一：`norm_sprite` + `_SC` 水印 + 同编号 `S`/`B` 同帧）；缺失/取值不同＝HARD（写盘器只发清，补/换必须走入库表）。
 - `script/checks/op46_flag_check.py`：产物 `0x46` 子层槽绑定标志 ∈ `{0x00,0xf0}`、`0x47` 参数来源标志 ∈ `{0x00,0x10,0xc0}`（均为 Steam 引擎自身词表），原版 `0x80` 计数必须为 0。
+- `script/final_verification.py` 9i/9j 与 `script/checks/perf_sync_check.py`：`resource/script_bugfixes.json` 每条修补落地且闭合/重定基/尾表自洽；全产物 `.ws2` 相对 Steam 基线与原版不得新增悬空 `0x65`/`0x66`（`perfsync.check_visual_grammar`）。
 - **重定基覆盖面必须与「绝对偏移的全部载体」一一对应**：权威定义是「所有承载解码流内绝对偏移的位置」，**不是 `REBASE_FIELDS` 那张表**——`0x0f` 条目是**操作数内部的结构**（`strid` + text + label + 0 + `06 <u32>`），天生不在这类字段表里，必须显式枚举。**回读校验也必须与写入端同口径覆盖全部载体**（只覆盖字段表的回读等于没校验 = 双重盲区）。算条目跳转字段位置时**不加** `off+1`（`ws2dis.choice_entries()` 返回的 `jo` 已是绝对偏移）。
 
 ---

@@ -45,7 +45,7 @@ try:
 except Exception:
     pass
 
-from tool import arcbuild, paths, variants, ws2, ws2dis  # noqa: E402
+from tool import arcbuild, paths, variants, ws2, ws2conv, ws2dis  # noqa: E402
 
 
 def members(path):
@@ -173,8 +173,19 @@ def check_choice(sc, spec, dec, detail, fails):
         fails.append('%s: 汇合点 %#x 前一条不是 0x14（分支体未以台词收尾）' % (sc, conf))
 
 
-def check_route(sc, spec, dec_p, dec_s, fails):
+def check_route(sc, spec, dec_p, dec_s, fails, steam_raw=None):
     var_id = spec.get('var_id') or variants.load()['meta']['var_id']
+    # 若 resource/script_bugfixes.json 登记了作用于本脚本 Steam 体的定向修补，
+    # 先对 Steam 基线施加同等修补后再比对逐指令等值（端到端断言修补已落地且无额外改动）。
+    if steam_raw is not None:
+        sf_u = (spec.get('steam_file') or '').upper()
+        bfs = [bf for bf in ws2conv.load_script_bugfixes()
+               if bf.get('script', '').upper() == sf_u and bf.get('applies_to_steam_body')]
+        if bfs:
+            cur = steam_raw
+            for bf in bfs:
+                cur, _chg, _om = ws2conv.insert_batch_clear(cur, bf)
+            dec_s = ws2.decode(cur)
     ins_p, ok_p = ws2dis.disassemble(dec_p)
     ins_s, ok_s = ws2dis.disassemble(dec_s)
     assert ok_p and ok_s
@@ -529,7 +540,7 @@ def main():
         if sp['kind'] == 'choice':
             check_choice(sc, sp, dec_p, _vf, fails)
         else:
-            check_route(sc, sp, dec_p, ws2.decode(steam[sf]), fails)
+            check_route(sc, sp, dec_p, ws2.decode(steam[sf]), fails, steam_raw=steam[sf])
         # 4. 槽位内容面
         slots = [tuple(x) for x in (slots_all.get(sc) or {}).get('slots') or []]
         for kind, key in slots:

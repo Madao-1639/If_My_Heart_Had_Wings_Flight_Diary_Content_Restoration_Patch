@@ -1,0 +1,41 @@
+{
+ "meta": {
+  "purpose": "脚本级定向修补（不属 perf_sync 演出对账范畴的脚本缺陷：官方脚本高槽位不透明遮挡漏写 0x37、变体分支汇合点清屏补齐）",
+  "producer": "手工定案（全量视觉批次/高槽遮挡审计实证）",
+  "consumer": "script/build/build_patch.py（tool/ws2conv.insert_batch_clear）",
+  "gates": [
+   "script/final_verification.py",
+   "script/checks/perf_sync_check.py",
+   "script/checks/variant_route_check.py"
+  ]
+ },
+ "fixes": [
+  {
+   "id": "KAN_3001_4_bg01_occludes_ev",
+   "kind": "insert_batch_clear",
+   "script": "KAN_3001_4_E.ws2",
+   "clear_channel": "bg01",
+   "anchor": {
+    "op": 51,
+    "channel": "ev",
+    "image": "CSEV_18_004S.PNG"
+   },
+   "applies_to_steam_body": true,
+   "reason": "Steam 官方剧本（route 变体 B 体）r44/产物 r148 往底层 ev 加载微笑差分 CSEV_18_004S.PNG 时漏写 37 bg01，被 r35/r139 挂在 bg01 的 2560x1440 全不透明 CSEV_18_001B.PNG 遮死 3 句台词（直到 r47/r151 才 37 *）。"
+  },
+  {
+   "id": "AFT_007_3_confluence_st02_clear",
+   "kind": "insert_batch_clear",
+   "script": "AFT_007_3_E.ws2",
+   "clear_channel": "st02",
+   "anchor": {
+    "op": 51,
+    "channel": "bg01",
+    "image": "BG00_01S.PNG",
+    "zone_contains": "BG22_03S.PNG"
+   },
+   "applies_to_steam_body": false,
+   "reason": "choice 变体分支 B（Steam 线）结束时 st02=小鳥FDST01_L.PNA 仍在屏；汇合点 steam:102/产物 r471 经 perf_sync 替换为原版 r418 后首批 37 * 变为 37 bg01，导致分支 B 小鸟立绘浮在 1.5s 淡黑屏上。在汇合点首批补 37 st02 对分支 A 幂等且彻底消除分支 B 残留。"
+  }
+ ]
+}

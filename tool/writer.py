@@ -107,36 +107,89 @@ def _perf_zone(instrs, idx, s14off, slot):
 def _perf_block_kill(instrs, j_cur, zone_lo, chans):
     """`drop` 模式：某槽演出前缀区内、`chans` 各通道的显示块 → 要删的指令偏移集。
 
-    只删**显示块**（显示指令 + 其图层伴生 + 前置 `64`）；清屏（`37`）不动——`drop`
-    的语义是「这层多余，别画」，不影响别的通道（`replace` 走整段替换，见
-    `_perf_replace_zone` / `_perf_zone_kill`）。
+    按完整 **`0x64`…`0x65` 视觉批次**清理（跨越 `04 CG_ACHIEVEMENT`、`0x0b` 与 `0x66`）：
+      * 批内不可搬的解锁/成就位点（`0x0b`、`04 CG_ACHIEVEMENT`）一律原位保留（落到批外）；
+      * 删掉 `chans` 的显示后，若该批次内**无任何存活视觉指令**（其他通道的 `33`/`34`/`35`/`37`），
+        连同批壳（`64`/`66`/`65`）及所有伴生（`39`/`04 LAYER_ORDER`/`09`/`46`/`3e`）一并删除，
+        防止残留悬空 `0x65`/`0x66` 与孤儿 `46`/`LAYER_ORDER`；
+      * 若批内仍有其他通道的存活视觉指令，保留批壳与其他通道指令，仅删 `chans` 自身的显示及专属伴生；
+      * 批外散落的 `33`/`34` 同理，跨越 `0b`/`04 CG_ACHIEVEMENT` 清理其连续伴生。
     """
     kill, hit = set(), set()
+    zone = instrs[zone_lo:j_cur]
+    in_any_batch = set()
 
-    def _match(chan, name):
-        return bool(chan) and chan in chans
+    for b in perfsync.visual_batches(zone):
+        b_lo, b_hi = zone_lo + b['start'], zone_lo + b['end']
+        for k in range(b_lo, b_hi):
+            in_any_batch.add(k)
+        # 统计批内命中 `chans` 的显示与其它存活视觉指令
+        dropped_disp = []
+        surviving_vis = []
+        for k in range(b_lo, b_hi):
+            op, ops = instrs[k][1], instrs[k][3]
+            if op in (0x33, 0x34):
+                ch, _nm = _chan_name(ops)
+                if ch and ch in chans:
+                    dropped_disp.append((k, ch))
+                    hit.add(ch)
+                else:
+                    surviving_vis.append(k)
+            elif op in (0x35, 0x37):
+                surviving_vis.append(k)
+        if not dropped_disp:
+            continue
+        if not surviving_vis:
+            # 批内已无任何存活视觉动作 ⇒ 连壳清除，仅原位保留 0b 与 04 CG_ACHIEVEMENT
+            for k in range(b_lo, b_hi):
+                o3, x3 = instrs[k][1], instrs[k][3]
+                if perfsync.is_batch_preserve(o3, x3):
+                    continue
+                if o3 in _PERF_BLOCK or o3 in (0x33, 0x34, 0x64) or _is_layer_order(o3, x3):
+                    kill.add(instrs[k][0])
+        else:
+            # 批内仍有其它存活视觉动作 ⇒ 保留批壳(64/66/65)与其它通道，仅删目标通道及其专属伴生
+            for j, ch in dropped_disp:
+                kill.add(instrs[j][0])
+                e = j + 1
+                while e < b_hi:
+                    o2, x2 = instrs[e][1], instrs[e][3]
+                    if o2 in (0x33, 0x34, 0x35, 0x37, 0x65, 0x66):
+                        break
+                    if perfsync.is_batch_preserve(o2, x2):
+                        e += 1
+                        continue
+                    if o2 in (0x39, 0x46):
+                        if _chan_of(x2) == ch:
+                            kill.add(instrs[e][0])
+                        e += 1
+                        continue
+                    if o2 in (0x09, 0x3E) or _is_layer_order(o2, x2):
+                        kill.add(instrs[e][0])
+                        e += 1
+                        continue
+                    break
 
+    # 批外散落显示（兜底）
     for j in range(zone_lo, j_cur):
+        if j in in_any_batch:
+            continue
         op, ops = instrs[j][1], instrs[j][3]
         if op not in (0x33, 0x34):
             continue
-        chan, name = _chan_name(ops)
-        if not _match(chan, name):
+        chan, _name = _chan_name(ops)
+        if not (chan and chan in chans):
             continue
         hit.add(chan)
-        s = j
-        while s - 1 >= zone_lo and instrs[s - 1][1] == 0x64:
-            s -= 1
         e = j + 1
-        while e < j_cur:
+        while e < j_cur and e not in in_any_batch:
             o2, x2 = instrs[e][1], instrs[e][3]
-            if o2 in _PERF_BLOCK or _is_layer_order(o2, x2):
+            if o2 in _PERF_BLOCK or _is_layer_order(o2, x2) or perfsync.is_batch_preserve(o2, x2):
                 e += 1
                 continue
             break
-        for k in range(s, e):
-            o3 = instrs[k][1]
-            if o3 in _PERF_PRESERVE:
+        for k in range(j, e):
+            if perfsync.is_batch_preserve(instrs[k][1], instrs[k][3]):
                 continue
             kill.add(instrs[k][0])
     return kill, hit

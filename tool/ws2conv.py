@@ -266,10 +266,11 @@ def emit(instrs, tail):
 
 
 def convert_script(raw, orig_dir):
-    """整脚本转换（L1 用）：原版编码字节 → Steam 编码字节，含回读校验。"""
+    """整脚本转换（L1 用）：原版编码字节 → Steam 编码字节，含跨引擎标志归一与回读校验。"""
     from tool import ws2
     d = ws2.decode(raw)
     instrs, tail = parse(d, load_orig_formats(orig_dir))
+    instrs = norm_flags(instrs)
     conv = convert(instrs)
     out_decoded = emit(conv, tail)
     back, back_tail = parse(out_decoded, ws2dis.FORMATS)
@@ -292,3 +293,237 @@ def convert_script(raw, orig_dir):
             assert v in starts, \
                 'rebased target %#x (op %#x field %#x) not at instruction start' % (v, op, k)
     return ws2.encode(out_decoded)
+
+
+# ── 脚本级定向修补（`resource/script_bugfixes.json`）：批内插清屏 + 全局重定基 ──────
+_BUGFIX_DEFAULT = None
+
+
+def load_script_bugfixes(path=None):
+    """读取 `resource/script_bugfixes.json`，返回 `fixes` 列表（表不存在时返回空列表）。"""
+    import json
+    import os
+    if path is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, 'resource', 'script_bugfixes.json')
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8') as fh:
+        return list((json.load(fh) or {}).get('fixes') or [])
+
+
+def _cstr_parts(ops):
+    out = []
+    for p in ops.split(b'\x00'):
+        if not p:
+            continue
+        try:
+            out.append(p.decode('cp932'))
+        except UnicodeDecodeError:
+            continue
+    return out
+
+
+def _batch_bounds(instrs, target_idx):
+    """包含 `target_idx` 的 `0x64`…`0x65` 视觉批次区间 `(lo, hi)`（半开，含 64 与 65）；不在闭合批内返回 None。"""
+    lo = target_idx - 1
+    while lo >= 0:
+        op = instrs[lo][1]
+        if op == 0x64:
+            break
+        if op in (0x65, 0x14):
+            return None
+        lo -= 1
+    if lo < 0 or instrs[lo][1] != 0x64:
+        return None
+    hi = target_idx + 1
+    while hi < len(instrs):
+        op = instrs[hi][1]
+        if op == 0x65:
+            return lo, hi + 1
+        if op in (0x64, 0x14):
+            return None
+        hi += 1
+    return None
+
+
+def _row_zone_bounds(instrs, target_idx):
+    """包含 `target_idx` 的行前缀区 `(zlo, zhi)`（上一条 `0x14` 之后到本行 `0x14` 之前）。"""
+    zlo = target_idx
+    while zlo > 0 and instrs[zlo - 1][1] != 0x14:
+        zlo -= 1
+    zhi = target_idx
+    while zhi < len(instrs) and instrs[zhi][1] != 0x14:
+        zhi += 1
+    return zlo, zhi
+
+
+def find_batch_clear_anchor(instrs, anchor):
+    """在反汇编指令列表 `[(off, op, sz, ops), ...]` 中按语义锚点定位唯一指令下标。
+
+    `anchor` 字段：`op`（整数，如 0x33）、`channel`、`image`（大小写不敏感）、
+    可选 `zone_contains`（同槽前缀区内须出现该资源串）。
+    必须恰好命中 1 处，否则抛 AssertionError。
+    """
+    want_op = int(anchor['op'])
+    want_ch = anchor['channel']
+    want_img = anchor['image'].upper()
+    zone_need = (anchor.get('zone_contains') or '').upper()
+    hits = []
+    for i, (_off, op, _sz, ops) in enumerate(instrs):
+        if op != want_op:
+            continue
+        parts = _cstr_parts(ops)
+        if len(parts) < 2 or parts[0] != want_ch or parts[1].upper() != want_img:
+            continue
+        if zone_need:
+            zlo, zhi = _row_zone_bounds(instrs, i)
+            if not any(zone_need in p.upper()
+                       for k in range(zlo, zhi)
+                       for p in _cstr_parts(instrs[k][3])):
+                continue
+        hits.append(i)
+    assert len(hits) == 1, '锚点 %r 须唯一命中，实测命中 %d 处: %s' % (
+        anchor, len(hits), [hex(instrs[h][0]) for h in hits[:5]])
+    return hits[0]
+
+
+def _batch_has_clear(instrs, b_lo, target_idx, chan):
+    """批内 `b_lo..target_idx` 是否已存在覆盖 `chan` 的 `0x37` 清屏（精确名/族清/`*`）。"""
+    for k in range(b_lo + 1, target_idx):
+        if instrs[k][1] != 0x37:
+            continue
+        parts = _cstr_parts(instrs[k][3])
+        if not parts:
+            continue
+        c = parts[0]
+        if c == '*' or c == chan or (c in ('bg', 'st') and chan.startswith(c)):
+            return True
+    return False
+
+
+def _rebase_all_instrs(new_instrs, old_offs, orig_map_len):
+    """按 `old_offs -> new_offs` 重定基 `0x01`/`0x02`/`0x06` 与 `0x0f` 内联 `06` 跳转。
+
+    `old_offs` 与 `new_instrs` 等长；新插入指令给唯一负哨兵（如 -1）。
+    返回 `(new_bytes, offset_map)`。
+    """
+    new_offs, p = {}, 0
+    for (op, ops), o in zip(new_instrs, old_offs):
+        if o >= 0:
+            new_offs[o] = p
+        p += 1 + len(ops)
+
+    rebased = []
+    for op, ops in new_instrs:
+        for f in REBASE_OPS.get(op, ()):
+            if len(ops) < f + 4:
+                continue
+            v = struct.unpack_from('<I', ops, f)[0]
+            if v == 0:
+                continue
+            assert v in new_offs, '重定基失败：op %#x field %#x target %#x 不在原指令起点' % (op, f, v)
+            ops = ops[:f] + struct.pack('<I', new_offs[v]) + ops[f + 4:]
+        if op == 0x0F and ops:
+            buf = bytearray(ops)
+            q = 1
+            for _ in range(ops[0]):
+                q += 2
+                while q < len(buf) and buf[q] != 0:
+                    q += 1
+                q += 1 + 2 + 1
+                if q >= len(buf):
+                    break
+                if buf[q] == 0x06:
+                    v = struct.unpack_from('<I', buf, q + 1)[0]
+                    if v:
+                        assert v in new_offs, '0x0f 条目跳转 %#x 不在原指令起点' % v
+                        struct.pack_into('<I', buf, q + 1, new_offs[v])
+                    q += 5
+                elif buf[q] == 0x07:
+                    q += 1
+                    while q < len(buf) and buf[q] != 0:
+                        q += 1
+                    q += 1
+            ops = bytes(buf)
+        rebased.append((op, ops))
+    out = b''.join(bytes([op]) + ops for op, ops in rebased)
+    return out, new_offs
+
+
+def insert_batch_clear(raw, fix, formats=None):
+    """在闭合 `0x64`…`0x65` 视觉批次内、锚点指令之前幂等插入 `0x37 <clear_channel>\\0`。
+
+    全脚本绝对偏移（`0x01`/`0x02`/`0x06`/`0x0f` 内联 `06`）统一重定基，
+    明文 8 字节尾表与 `0x14`/`0x0f` 计数保持不变并回读自校验。
+    返回 `(new_raw, changed, offset_map)`。
+    """
+    from tool import ws2
+    fmts = ws2dis.FORMATS if formats is None else formats
+    dec = ws2.decode(raw)
+    ins, ok = ws2dis.disassemble(dec, formats=fmts)
+    assert ok, 'insert_batch_clear 输入线性解析不自洽: %s' % fix.get('id')
+    n14_before, n0f_before = ws2.tail_counts(dec)
+
+    idx = find_batch_clear_anchor(ins, fix['anchor'])
+    bounds = _batch_bounds(ins, idx)
+    assert bounds is not None, '锚点 @0x%x 不在闭合的 0x64..0x65 视觉批次内: %s' % (ins[idx][0], fix.get('id'))
+    b_lo, _b_hi = bounds
+    chan = fix['clear_channel']
+
+    # 幂等：批内锚点之前已存在覆盖该通道的 0x37 清屏 ⇒ 原样返回
+    if _batch_has_clear(ins, b_lo, idx, chan):
+        id_map = {o: o for o, _op, _sz, _ops in ins}
+        return raw, False, id_map
+
+    clear_ops = chan.encode('cp932') + b'\x00'
+    new_instrs, old_offs = [], []
+    for k, (off, op, _sz, ops) in enumerate(ins):
+        if k == idx:
+            new_instrs.append((0x37, clear_ops))
+            old_offs.append(-1)
+        new_instrs.append((op, ops))
+        old_offs.append(off)
+
+    out_dec, off_map = _rebase_all_instrs(new_instrs, old_offs, len(ins))
+    n14_after, n0f_after = ws2.tail_counts(out_dec)
+    assert (n14_after, n0f_after) == (n14_before, n0f_before), \
+        'insert_batch_clear 不得改变 0x14/0x0f 计数: %s -> %s' % ((n14_before, n0f_before), (n14_after, n0f_after))
+    body = out_dec[:-ws2.TAIL_LEN]
+    assert body[-1] == 0xFF, 'insert_batch_clear 产物未以 0xff 收尾'
+    new_raw = ws2.encode(body) + struct.pack('<II', n14_after, n0f_after)
+
+    # 回读自校验
+    verify_batch_clear(new_raw, fix, formats=fmts)
+    return new_raw, True, off_map
+
+
+def verify_batch_clear(raw, fix, formats=None):
+    """验证脚本已满足 `fix` 声明的批内清屏，且闭合文法、全跳转目标与明文尾表均自洽。"""
+    from tool import ws2
+    fmts = ws2dis.FORMATS if formats is None else formats
+    dec = ws2.decode(raw)
+    ins, ok = ws2dis.disassemble(dec, formats=fmts)
+    assert ok, '%s: 线性解析不自洽' % fix.get('id')
+    idx = find_batch_clear_anchor(ins, fix['anchor'])
+    bounds = _batch_bounds(ins, idx)
+    assert bounds is not None, '%s: 锚点 @0x%x 不在闭合 0x64..0x65 批内' % (fix.get('id'), ins[idx][0])
+    b_lo, _b_hi = bounds
+    chan = fix['clear_channel']
+    assert _batch_has_clear(ins, b_lo, idx, chan), \
+        '%s: 锚点 @0x%x 所在批内缺少 0x37 %s' % (fix.get('id'), ins[idx][0], chan)
+
+    starts = {x[0] for x in ins}
+    for off, op, _sz, ops in ins:
+        for f in REBASE_OPS.get(op, ()):
+            if len(ops) >= f + 4:
+                v = struct.unpack_from('<I', ops, f)[0]
+                if v:
+                    assert v in starts, '%s: op %#x@0x%x 目标 %#x 不在指令起点' % (fix.get('id'), op, off, v)
+        if op == 0x0F:
+            for e in ws2.choice_entries(dec, off):
+                if e[4] == 'abs' and e[5]:
+                    assert e[5] in starts, '%s: 0x0f@0x%x 条目目标 %#x 不在指令起点' % (fix.get('id'), off, e[5])
+    _ok_t, _bad_t = ws2.check_tails({fix.get('script', '?'): raw})
+    assert not _bad_t, '%s: 明文尾表异常 %s' % (fix.get('id'), _bad_t)
+    return True

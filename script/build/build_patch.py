@@ -486,6 +486,36 @@ def main():
             for _o, _a, _b2 in _hits:
                 print('  ~ %-10s 语音重指 %s -> %s' % (_sc, _a, _b2))
 
+    # ── 脚本级定向修补（`resource/script_bugfixes.json`）──────────────────────
+    # 官方脚本高槽位不透明遮挡漏清 / 变体分支汇合点清屏补齐（不混入 perf_sync 表）。
+    # 在语音重指之后执行，全脚本绝对偏移统一重定基并同步平移 variant 布局坐标。
+    _bugfixes = ws2conv.load_script_bugfixes()
+    if _bugfixes:
+        _by_member = {}
+        for _bf in _bugfixes:
+            _by_member.setdefault(_bf['script'].upper(), []).append(_bf)
+        for _i, (_nb, _d) in enumerate(steam_members):
+            _nm = _nb.decode('utf-16le').upper()
+            _bfs = _by_member.get(_nm)
+            if not _bfs:
+                continue
+            _sc = _nm[:-len('_E.WS2')] if _nm.endswith('_E.WS2') else _nm[:-len('.WS2')]
+            _cur = _d
+            for _bf in _bfs:
+                assert _bf.get('kind') == 'insert_batch_clear', '未知 bugfix 类型: %r' % (_bf,)
+                _cur, _chg, _omap = ws2conv.insert_batch_clear(_cur, _bf)
+                _vd = variant_detail.get(_sc)
+                if _chg and _vd:
+                    if _vd.get('targets'):
+                        for _k, _v in list(_vd['targets'].items()):
+                            if _v in _omap:
+                                _vd['targets'][_k] = _omap[_v]
+                    if _vd.get('body_b_start') in _omap:
+                        _vd['body_b_start'] = _omap[_vd['body_b_start']]
+                print('  ~ %-14s 定向修补 %s（37 %s，changed=%s）'
+                      % (_nm, _bf['id'], _bf['clear_channel'], _chg))
+            steam_members[_i] = (_nb, _cur)
+
     out_arc = os.path.join(ROOT, 'asset', 'Rio.arc')
     os.makedirs(os.path.dirname(out_arc), exist_ok=True)
     n_orig = len(steam_members) - sum(1 for sc, p in plan['scripts'].items() if p['kind'] == 'whole')
@@ -501,6 +531,10 @@ def main():
     # （每个「`0x33` + 两条 `0x0b`」站点之后都必须有 `04 CG_ACHIEVEMENT 00` —— 这是
     # Steam 侧的实测不变式，还原块按同型补齐后必须仍然成立）。
     prod = {nb.decode('utf-16le'): d for nb, d in arcbuild.read_raw(out_arc)}
+    for _bf in _bugfixes:
+        _bm = next((k for k in prod if k.upper() == _bf['script'].upper()), None)
+        assert _bm is not None, '定向修补目标 %s 不在产物归档' % _bf['script']
+        ws2conv.verify_batch_clear(prod[_bm], _bf)
     # 搬运体 EVRET 口径必须取**原始 Steam 基线**（此时 steam_members 已被变体产物替换）
     _body_evr = variants.body_evret_counts(
         {nb.decode('utf-16le'): d for nb, d in

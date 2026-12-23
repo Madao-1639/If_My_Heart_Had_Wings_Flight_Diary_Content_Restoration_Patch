@@ -626,6 +626,47 @@ def main(argv=None):
     check('9h 新增选项规则可复用（演练：规范闸 + 跳转/槽位闸 + 头 + 尾表）',
           not _reh_fail, str(_reh_fail[:3]))
 
+    # ── 9i. 脚本级定向修补（`resource/script_bugfixes.json`）──
+    _bugfixes = ws2conv.load_script_bugfixes()
+    _bf_bad = []
+    _rio_u = {k.upper(): v for k, v in rio.items()}
+    for _bf in _bugfixes:
+        _raw_bf = _rio_u.get(_bf['script'].upper())
+        if _raw_bf is None:
+            _bf_bad.append('%s: 缺目标脚本 %s' % (_bf['id'], _bf['script']))
+            continue
+        try:
+            ws2conv.verify_batch_clear(_raw_bf, _bf)
+        except Exception as _ex:
+            _bf_bad.append('%s: %s' % (_bf['id'], _ex))
+    check('9i 脚本定向修补（resource/script_bugfixes.json，%d 条）' % len(_bugfixes),
+          not _bf_bad, str(_bf_bad[:4]))
+
+    # ── 9j. 视觉批次文法回归闸（不得相对 Steam 基线/原版新增悬空 0x65/0x66）──
+    _gram_bad = []
+    _orig_u = {k.upper(): v for k, v in orig.items()}
+    _ofmt9j = ws2conv.load_orig_formats(orig_dir)
+    for _n, _d in sorted(rio.items()):
+        if not _n.lower().endswith('.ws2'):
+            continue
+        _pins = ws2dis.disassemble(ws2.decode(_d), formats=ws2dis.FORMATS)[0]
+        _p_cnt = collections.Counter(x['kind'] for x in perfsync.check_visual_grammar(_pins))
+        if not _p_cnt:
+            continue
+        # 容许上限 = Steam 基线自带数 + 原版对应脚本自带数（变体/还原块可能并入原版固有写法）
+        _allow = collections.Counter()
+        if _n in backup_rio:
+            _sins = ws2dis.disassemble(ws2.decode(backup_rio[_n]), formats=ws2dis.FORMATS)[0]
+            _allow += collections.Counter(x['kind'] for x in perfsync.check_visual_grammar(_sins))
+        _obase = (_n[:-len('_E.ws2')] + '.ws2') if _n.lower().endswith('_e.ws2') else _n
+        if _obase.upper() in _orig_u:
+            _oins = ws2dis.disassemble(ws2.decode(_orig_u[_obase.upper()]), formats=_ofmt9j)[0]
+            _allow += collections.Counter(x['kind'] for x in perfsync.check_visual_grammar(_oins))
+        for _k_g, _v_g in _p_cnt.items():
+            if _v_g > _allow.get(_k_g, 0):
+                _gram_bad.append('%s %s=%d > allow %d' % (_n, _k_g, _v_g, _allow.get(_k_g, 0)))
+    check('9j 视觉批次文法（不得新增悬空 0x65/0x66）', not _gram_bad, str(_gram_bad[:4]))
+
 
     # ── 4c. 跨脚本接缝（seam）：范围内全部入边的入口状态 ──
     # `0x07` 跨脚本跳转**不重置在屏图层** ⇒ 「某脚本第一行看到什么」取决于谁跳进来。

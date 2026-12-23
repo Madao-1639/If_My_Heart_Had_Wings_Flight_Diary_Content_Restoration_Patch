@@ -84,13 +84,16 @@ def _match_from(ins, start, exp):
     return k if m == len(exp) else None
 
 
-def replace_order_diff(ins, oins, o14, r, prod_slot):
+def replace_order_diff(ins, oins, o14, r, prod_slot, bugfixes=()):
     """`replace` 槽的顺序闸：产物**该槽前**的演出序列 vs 原版行 r 的演出序列。
 
     做法：把「原版行 r 的演出序列」按序在产物里匹配（允许跳过骨架指令与别的行正文），
     取**结束位置最靠该槽 `14`** 的那一处，再断言它之后到 `14` 之间只剩骨架指令。
     于是「一条不差、一条不多、顺序不变」三件事一起被断言，同时允许插入的原版行正文与
     骨架指令夹在中间（`perf_sync` 补块排在插入块之后）。
+
+    若 `resource/script_bugfixes.json` 在该行内登记了 `insert_batch_clear`，同步把该条
+    `37 <chan>` 注入期望序列对应的锚点之前，保持三处严格对齐。
 
     两侧用产出端同一套判据（`writer.perf_is_presentation` / `writer._perf_replace_zone`）；
     `0x39` 帧号跨版本由 `pna_id_map` 换算，只比通道串。
@@ -104,6 +107,29 @@ def replace_order_diff(ins, oins, o14, r, prod_slot):
     exp = writer.perf_expected_sig(oins, o14, r)
     if not exp:
         return None
+    if bugfixes:
+        exp = list(exp)
+        for bf in bugfixes:
+            if bf.get('kind') != 'insert_batch_clear':
+                continue
+            anc = bf['anchor']
+            want_op = int(anc['op'])
+            want_ch = anc['channel']
+            want_img = anc['image'].upper()
+            zone_need = (anc.get('zone_contains') or '').upper()
+            if zone_need and not any(zone_need in p.upper()
+                                     for _op, _ops in exp
+                                     for p in perfsync._strs(_ops)):
+                continue
+            clr_sig = _sig(0x37, bf['clear_channel'].encode('cp932') + b'\x00')
+            for j, (op_e, ops_e) in enumerate(exp):
+                if op_e != want_op:
+                    continue
+                parts = perfsync._strs(ops_e)
+                if len(parts) >= 2 and parts[0] == want_ch and parts[1].upper() == want_img:
+                    if j == 0 or exp[j - 1] != clr_sig:
+                        exp.insert(j, clr_sig)
+                    break
     best = None
     first = exp[0]
     for start in range(target):
@@ -152,8 +178,31 @@ def main(argv=None):
     prod = members(os.path.join(args.product, 'Rio.arc'))
     steam = members(os.path.join(args.backup, 'Rio.arc'))
     orig = members(os.path.join(orig_dir, 'Rio.arc'))
+    bugfixes_all = ws2conv.load_script_bugfixes()
+    bugfixes_by_file = {}
+    for _bf in bugfixes_all:
+        bugfixes_by_file.setdefault(_bf['script'].upper(), []).append(_bf)
+    # 语音重指表（Steam 重录名 → 原版录音名）：A 体（非变体 B 体）保留槽已按表改指原版语音，
+    # 比对参考行时将登记的 `from` 同步映射为 `to`（未改或改错仍报 HARD）。
+    _vp = os.path.join(ROOT, 'resource', 'voice_repoint_manual.json')
+    voice_repoints = {}
+    if os.path.exists(_vp):
+        for _vr in (json.load(open(_vp, encoding='utf-8')).get('repoints') or []):
+            voice_repoints.setdefault(_vr['script'].upper(), {})[_vr['from'].upper()] = _vr['to']
 
     hard, review = [], []
+    # 定向修补闸：resource/script_bugfixes.json 每条必须在产物落地并过闭批/重定基/尾表校验
+    _prod_u = {k.upper(): v for k, v in prod.items()}
+    for _bf in bugfixes_all:
+        _raw_bf = _prod_u.get(_bf['script'].upper())
+        if _raw_bf is None:
+            hard.append({'script': _bf['script'], 'issue': 'bugfix-target-missing', 'id': _bf['id']})
+            continue
+        try:
+            ws2conv.verify_batch_clear(_raw_bf, _bf)
+        except Exception as _ex:
+            hard.append({'script': _bf['script'], 'issue': 'bugfix-verify-failed',
+                         'id': _bf['id'], 'detail': str(_ex)})
     prep = {}
     stat = collections.Counter()
     stat['perf_sync_noop'] = 0
@@ -230,15 +279,28 @@ def main(argv=None):
                         continue
                     stat['perf_sync_checked'] += 1
                     diff = replace_order_diff(ctx['prod'], ctx['oins'], ctx['o14'],
-                                              spec['orig_row'], i)
+                                              spec['orig_row'], i,
+                                              bugfixes=bugfixes_by_file.get(sf.upper(), ()))
                     if diff:
                         stat['hard_order'] += 1
                         hard.append({'script': sc, 'slot': i, 'src': 'steam:%s' % val,
                                      'issue': 'replace-order', 'diff': diff})
                 else:
+                    # drop / keep 槽：校验该槽前缀区不得残留悬空 0x65/0x66
                     stat['perf_sync_skip'] += 1
+                    _pins_d = ws2dis.disassemble(ws2.decode(prod[sf]), formats=ws2dis.FORMATS)[0]
+                    _gram_d = [g for g in perfsync.check_visual_grammar(_pins_d) if g['row'] == i]
+                    if _gram_d:
+                        stat['hard_drop_grammar'] += 1
+                        hard.append({'script': sc, 'slot': i, 'src': 'steam:%s' % val,
+                                     'issue': 'drop-visual-grammar', 'detail': _gram_d})
                 continue
             ps, rs = _own_sig(pr[i]['own']), _own_sig(ref['own'])
+            if src == 'steam' and rs['voice']:
+                _vrm = voice_repoints.get(sc.upper())
+                if _vrm:
+                    rs = dict(rs)
+                    rs['voice'] = tuple(_vrm.get(v.upper(), v) for v in rs['voice'])
             if ps != rs:
                 stat['hard_own'] += 1
                 diff = {k: [ps[k], rs[k]] for k in ps if ps[k] != rs[k]}

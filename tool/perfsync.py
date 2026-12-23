@@ -398,15 +398,86 @@ def is_sb_channel(chan):
 
 
 # 显示块的图层伴生操作码：`39` 建层、`04 LAYER_ORDER` 调用、`09` 图层权重、
-# `46` 图层定位、`3e`/`65` 块尾标记；显示指令本身为 `33`/`34`，前置 `64`。
-# `0b`（布尔状态写入）夹在块内时**属块的一段**（块要连续扫过去），但**不随块搬运**
-# ——写入是状态、不是演出，删块时保留、补块时不重复写。
-BLOCK_OPS = {0x09, 0x0B, 0x39, 0x3E, 0x46, 0x65}
+# `46` 图层定位、`3e`/`65`/`66` 块尾标记/转场/掩膜；显示指令本身为 `33`/`34`，前置 `64`。
+# `0b`（布尔状态写入）与 `04 CG_ACHIEVEMENT` 夹在块内时**属块的一段**（块要连续扫过去，
+# 不得截断导致后续 `04 LAYER_ORDER`/`46`/`65` 孤儿残留），但**不随块搬运或删除**
+# ——状态写入与成就钩子留在原位（批外）。
+BLOCK_OPS = {0x09, 0x0B, 0x39, 0x3E, 0x46, 0x65, 0x66}
 BLOCK_MOVE_SKIP = {0x0B}
+VISUAL_OPS = {0x33, 0x34, 0x35, 0x37}
 
 
 def _is_layer_order(op, ops):
     return op == 0x04 and ops.split(b'\x00')[0] == b'LAYER_ORDER'
+
+
+def _is_cg_achievement(op, ops):
+    return op == 0x04 and ops.split(b'\x00')[0] == b'CG_ACHIEVEMENT'
+
+
+def is_batch_preserve(op, ops):
+    """视觉批次清理时必须原位保留的指令（`0b` 状态/解锁对、`04 CG_ACHIEVEMENT` 成就钩子）。"""
+    return op in BLOCK_MOVE_SKIP or _is_cg_achievement(op, ops)
+
+
+def visual_batches(instrs):
+    """把一段指令序列（`[(op, ops), ...]` 或 4 元组）切分为 `0x64`…`0x65` 视觉批次。
+
+    返回 `[{'start': int, 'end': int, 'closed': bool}]`（半开区间 `[start, end)`，
+    包含开批 `0x64` 与闭批 `0x65`；若 `0x64` 后未见 `0x65` 即遇下一 `0x64`/`0x14`/结尾，
+    `closed=False`）。供 `writer._perf_block_kill` 按完整视觉批次清理，防止删掉
+    `0x64`+`33/34` 后遗留悬空 `0x65`/`0x66`/`0x46`/`04 LAYER_ORDER`。
+    """
+    ins = [_pair(x) for x in instrs]
+    out = []
+    i, n = 0, len(ins)
+    while i < n:
+        op, _ops = ins[i]
+        if op == 0x64:
+            j = i + 1
+            closed = False
+            while j < n:
+                op2 = ins[j][0]
+                if op2 == 0x65:
+                    j += 1
+                    closed = True
+                    break
+                if op2 in (0x64, ROW):
+                    break
+                j += 1
+            out.append({'start': i, 'end': j, 'closed': closed})
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def check_visual_grammar(instrs):
+    """检查整条脚本指令流的 `0x64`…`0x65` 视觉批次文法。
+
+    返回 `[{'kind': 'dangling_65'|'dangling_66', 'row': int, 'idx': int, 'off': int}]`：
+    仅报结构性悬空（批外 `0x65`、批外 `0x66`）。两版官方脚本本身含少量嵌套 `0x64` 与
+    批外 `33`/`34`，故回归闸按「产物不得比基线/原版新增悬空 `0x65`/`0x66`」判定。
+    """
+    issues = []
+    in_batch = False
+    row = 0
+    for idx, x in enumerate(instrs):
+        off = x[0] if len(x) == 4 else idx
+        op, _ops = _pair(x)
+        if op == ROW:
+            row += 1
+            continue
+        if op == 0x64:
+            in_batch = True
+        elif op == 0x65:
+            if not in_batch:
+                issues.append({'kind': 'dangling_65', 'row': row, 'idx': idx, 'off': off})
+            in_batch = False
+        elif op == 0x66:
+            if not in_batch:
+                issues.append({'kind': 'dangling_66', 'row': row, 'idx': idx, 'off': off})
+    return issues
 
 
 def _str_at(ops):
@@ -420,8 +491,8 @@ def image_blocks(instrs):
 
     返回 `[{'kind':'display'|'clear', 'chan':str, 'name':str|None, 'idx':[下标]}]`：
     `display` 块＝显示指令（`33`/`34`，图像通道）＋其后连续的图层伴生
-    （`39`/`04 LAYER_ORDER`/`09`/`46`/`3e`/`65`），前置 `64` 一并带上；
-    `clear` 块＝`37 <图像通道>`。
+    （`39`/`04 LAYER_ORDER`/`09`/`46`/`3e`/`65`/`66`，跨越 `0b`/`04 CG_ACHIEVEMENT`），
+    前置 `64` 一并带上；`clear` 块＝`37 <图像通道>`。
     """
     out, j, n = [], 0, len(instrs)
     while j < n:
@@ -432,7 +503,9 @@ def image_blocks(instrs):
             if lo - 1 >= 0 and instrs[lo - 1][0] == 0x64:
                 lo -= 1
             k = j + 1
-            while k < n and (instrs[k][0] in BLOCK_OPS or _is_layer_order(*instrs[k][:2])):
+            while k < n and (instrs[k][0] in BLOCK_OPS
+                             or _is_layer_order(*instrs[k][:2])
+                             or _is_cg_achievement(*instrs[k][:2])):
                 k += 1
             out.append({'kind': 'display', 'chan': s[0], 'name': s[1],
                         'idx': list(range(lo, k))})
